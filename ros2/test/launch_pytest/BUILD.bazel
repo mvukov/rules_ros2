@@ -13,24 +13,13 @@ ros2_test(
     size = "small",
     launch_file = "launch_pytest_tests.py",
     nodes = [":hello"],
-    use_pytest = True,
 )
 
 ros2_test(
-    name = "ros2_test_pytest_rclpy_init_tests",
+    name = "ros2_test_rclpy_init_tests",
     size = "small",
     launch_file = "rclpy_init_tests.py",
     nodes = [":hello"],
-    use_pytest = True,
-    deps = ["@ros2_rclpy//:rclpy"],
-)
-
-ros2_test(
-    name = "ros2_test_launch_testing_rclpy_init_tests",
-    size = "small",
-    launch_file = "rclpy_init_tests.py",
-    nodes = [":hello"],
-    use_pytest = False,
     deps = ["@ros2_rclpy//:rclpy"],
 )
 

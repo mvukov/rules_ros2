@@ -28,7 +28,6 @@ exports_files([
     "rust_interfaces.bzl",
     "service.bzl",
     "test.bzl",
-    "test.py.tpl",
     "topic.bzl",
     "xacro.bzl",
 ])
@@ -68,6 +67,18 @@ py_library(
     visibility = ["//visibility:public"],
     deps = [
         "@ros2cli",
+    ],
+)
+
+py_library(
+    name = "launch_test_plugin",
+    srcs = ["launch_test_plugin.py"],
+    imports = [".."],  # this is supposed to be imported as ros2.launch_test_plugin
+    visibility = ["//visibility:public"],
+    deps = [
+        "@ros2_launch//:launch_pytest",
+        "@ros2_launch//:launch_testing",
+        "@ros2_launch_ros//:launch_testing_ros",
     ],
 )
 

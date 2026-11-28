@@ -85,7 +85,6 @@ ros2_test(
     nodes = [
         "@ros2_geometry2//:static_transform_publisher",
     ],
-    use_pytest = True,
 )
 
 ros2_test(
@@ -96,5 +95,4 @@ ros2_test(
         "@ros2_geometry2//:static_transform_publisher",
         "@ros2_geometry2//:tf2_echo",
     ],
-    use_pytest = True,
 )
