@@ -37,7 +37,6 @@ ros2_py_test(
     data = [
         ":some_test_files",
     ],
-    main = "rclpy_init_tests.py",
     deps = [
         "@ros2_launch//:launch_pytest",
         "@ros2_rclpy//:rclpy",

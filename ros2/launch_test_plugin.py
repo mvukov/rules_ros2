@@ -13,6 +13,7 @@ launch_testing_ros is imported eagerly: it also imports e.g. rclpy.node,
 which launch files may rely on (as they did with the `launch_test` driver).
 """
 import pathlib
+import shlex
 
 import launch_testing_ros  # noqa: F401
 import pytest
@@ -21,6 +22,14 @@ pytest_plugins = [
     'launch_pytest.plugin',
     'launch_testing.pytest.hooks',
 ]
+
+
+def pytest_load_initial_conftests(early_config, parser, args):
+    # Bazel passes e.g. --test_arg="--launch-args a:=1 b:=2" as a single arg.
+    args[:] = [
+        split for arg in args for split in (
+            shlex.split(arg) if arg.startswith('--launch-args ') else [arg])
+    ]
 
 
 def pytest_launch_collect_makemodule(path, parent, entrypoint):

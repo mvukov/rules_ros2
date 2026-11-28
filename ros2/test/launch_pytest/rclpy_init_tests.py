@@ -13,6 +13,7 @@ import rclpy
 
 
 def test_rclpy_init():
+    """This will run when using ros2_py_test."""
     rclpy.init()
 
 
@@ -23,8 +24,3 @@ def generate_test_description():
     return launch.LaunchDescription([
         launch_testing.actions.ReadyToTest(),
     ])
-
-
-if __name__ == '__main__':
-    """This will run when using ros2_py_test."""
-    test_rclpy_init()

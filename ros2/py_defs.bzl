@@ -4,8 +4,35 @@
 load("@bazel_skylib//rules:native_binary.bzl", "native_binary")
 load("@com_github_mvukov_rules_ros2//ros2:ament.bzl", "sh_exec_launcher", "split_kwargs")
 load("@rules_python//python:defs.bzl", "py_binary")
+load("@rules_python//python:py_test.bzl", "py_test")
+load("@rules_python//python/entry_points:py_console_script_binary.bzl", "py_console_script_binary")
+load("@rules_ros2_pip_deps//:requirements.bzl", "requirement")
 load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
+
+def _pytest_bazel_binary(name, srcs, main, binary_rule = py_binary, **kwargs):  # @unused
+    """A binary running pytest via pytest-bazel; `srcs` and `main` are ignored."""
+    py_console_script_binary(
+        name = name,
+        pkg = requirement("pytest-bazel"),
+        script = "pytest_bazel",
+        binary_rule = binary_rule,
+        **kwargs
+    )
+
+def _rootpath(src):
+    """Returns the runfiles path of the given source file label."""
+    label = native.package_relative_label(src)
+    path = label.package + "/" + label.name if label.package else label.name
+    if label.repo_name:
+        path = "../{}/{}".format(label.repo_name, path)
+    return path
+
+def _pytest_kwargs(srcs, kwargs):
+    """Passes `srcs` to pytest: as data, and their paths as the first args."""
+    kwargs["args"] = [_rootpath(src) for src in srcs] + kwargs.get("args", [])
+    kwargs["data"] = srcs + kwargs.get("data", [])
+    return kwargs
 
 def _ros2_py_exec(target, name, srcs, main, set_up_ament, testonly, idl_deps, **kwargs):
     set_up_launcher = testonly or set_up_ament
@@ -80,8 +107,12 @@ def ros2_py_binary(name, srcs, main, set_up_ament = False, idl_deps = None, **kw
         **kwargs
     )
 
-def ros2_py_test(name, srcs, main, set_up_ament = True, idl_deps = None, **kwargs):
+def ros2_py_test(name, srcs, main = None, set_up_ament = True, idl_deps = None, **kwargs):
     """ Defines a ROS 2 Python test.
+
+    By default, `srcs` are run by pytest via pytest-bazel
+    (https://github.com/aignas/pytest-bazel), see pytest_test. If `main` is given,
+    it is run as a plain Python script instead.
 
     Defaults ROS_HOME and ROS_LOG_DIR to $TEST_UNDECLARED_OUTPUTS_DIR (if set,
     otherwise to $TEST_TMPDIR, see https://bazel.build/reference/test-encyclopedia#initial-conditions)
@@ -96,22 +127,48 @@ def ros2_py_test(name, srcs, main, set_up_ament = True, idl_deps = None, **kwarg
 
     Args:
         name: A unique target name.
-        srcs: List of source files.
-        main: Source file to use as entrypoint.
+        srcs: List of source files; test files to be run by pytest if `main` is not given.
+        main: Source file to use as entrypoint, instead of pytest.
         set_up_ament: If true, sets up ament file tree for the test target.
         idl_deps: Additional IDL deps that are used as runtime plugins.
-        **kwargs: Forwarded to the underlying py_test; see
+        **kwargs: Forwarded to the underlying py_binary; see
             https://bazel.build/reference/be/common-definitions#common-attributes-tests.
     """
+    if main:
+        _ros2_py_exec(py_binary, name, srcs, main, set_up_ament, testonly = True, idl_deps = idl_deps, **kwargs)
+        return
     _ros2_py_exec(
-        py_binary,
+        _pytest_bazel_binary,
         name,
-        srcs,
-        main,
-        set_up_ament,
+        srcs = [],
+        main = None,
+        set_up_ament = set_up_ament,
         testonly = True,
         idl_deps = idl_deps,
-        **kwargs
+        **_pytest_kwargs(srcs, kwargs)
+    )
+
+def pytest_test(name, srcs, size = "small", **kwargs):
+    """ Defines a Python test run by pytest via pytest-bazel.
+
+    Use it for tests that don't need the ROS 2 setup (e.g. the ament index, ROS_HOME),
+    otherwise use ros2_py_test. Test files don't need a main
+    (`if __name__ == '__main__': ...`). pytest also runs unittest-based tests.
+
+    Args:
+        name: A unique target name.
+        srcs: Test files to be run by pytest.
+        size: The test size.
+        **kwargs: Forwarded to the underlying py_test, e.g. deps, data and args
+            (additional pytest args).
+    """
+    _pytest_bazel_binary(
+        name = name,
+        srcs = [],
+        main = None,
+        binary_rule = py_test,
+        size = size,
+        **_pytest_kwargs(srcs, kwargs)
     )
 
 def ros2_py_exec(name, srcs, main, rule_impl, set_up_ament, testonly, idl_deps = None, **kwargs):

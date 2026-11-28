@@ -7,8 +7,7 @@ load(
     "py_ros2_interface_library",
     "ros2_interface_library",
 )
-load("@rules_python//python:defs.bzl", "py_test")
-load("@rules_ros2_pip_deps//:requirements.bzl", "requirement")
+load("@com_github_mvukov_rules_ros2//ros2:py_defs.bzl", "pytest_test")
 
 ros2_interface_library(
     name = "test_messages",
@@ -39,13 +38,10 @@ ros2_cpp_test(
     ],
 )
 
-py_test(
+pytest_test(
     name = "py_messages_tests",
     srcs = ["py_messages_tests.py"],
-    deps = [
-        ":py_test_messages",
-        requirement("pytest"),
-    ],
+    deps = [":py_test_messages"],
 )
 
 # Regression coverage for a ros2_ament_setup crash when a ros2_interface_library

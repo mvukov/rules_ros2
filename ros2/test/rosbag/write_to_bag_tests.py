@@ -13,7 +13,6 @@
 # limitations under the License.
 import pathlib
 
-import pytest
 import rosbag2_py
 
 SQLITE3_STORAGE_ID = 'sqlite3'
@@ -55,8 +54,3 @@ def test_write_to_sqlite(tmp_path):
 def test_write_to_mcap(tmp_path):
     bag_filepath = tmp_path / 'test.mcap'
     make_bag(bag_filepath=bag_filepath, storage_id=MCAP_STORAGE_ID)
-
-
-if __name__ == '__main__':
-    # TODO(mvukov) Make a pytest runner for regular tests.
-    raise SystemExit(pytest.main([__file__]))

@@ -2,15 +2,13 @@
 """
 
 load("@com_github_mvukov_rules_ros2//ros2:py_defs.bzl", "ros2_py_test")
-load("@com_github_mvukov_rules_ros2//third_party:expand_template.bzl", "expand_template")
-load("@rules_ros2_pip_deps//:requirements.bzl", "requirement")
 
 def ros2_test(name, launch_file, nodes = None, deps = None, data = None, idl_deps = None, **kwargs):
     """ Defines a ROS 2 test.
 
     For lighter options, e.g. you don't need a launch file, please take a look at:
     * ros2_cpp_test in //ros2:cc_defs.bzl and
-    * ros2_py_test in //ros2:py_defs.bzl
+    * ros2_py_test or pytest_test in //ros2:py_defs.bzl.
 
     Please make sure that --sandbox_default_allow_network=false is set in .bazelrc.
     On Linux, this runs each sandboxed test in its own network namespace, which isolates
@@ -38,33 +36,12 @@ def ros2_test(name, launch_file, nodes = None, deps = None, data = None, idl_dep
         **kwargs: Forwarded to the underlying ros2_py_test; see
             https://bazel.build/reference/be/common-definitions#common-attributes-tests.
     """
-    launch_py = "{}_launch_py".format(name)
-    launch_script = launch_py + ".py"
-    expand_template(
-        name = launch_py,
-        template = "@com_github_mvukov_rules_ros2//ros2:pytest_wrapper.py.tpl",
-        out = launch_script,
-        substitutions = {
-            "{launch_file}": "$(rootpath {})".format(launch_file),
-        },
-        data = [launch_file],
-        testonly = True,
-        tags = ["manual"],
-    )
-
     ros2_py_test(
         name = name,
-        srcs = [launch_py, launch_file],
-        main = launch_script,
+        srcs = [launch_file],
         idl_deps = idl_deps,
+        args = ["-p", "ros2.launch_test_plugin"] + kwargs.pop("args", []),
         data = (nodes or []) + (data or []),
-        deps = [
-            "@com_github_mvukov_rules_ros2//ros2:launch_test_plugin",
-            "@ros2_launch//:launch_pytest",
-            "@ros2_launch//:launch_testing",
-            "@ros2_launch_ros//:launch_testing_ros",
-            requirement("pytest"),
-            requirement("pytest-bazel"),
-        ] + (deps or []),
+        deps = ["@com_github_mvukov_rules_ros2//ros2:launch_test_plugin"] + (deps or []),
         **kwargs
     )
