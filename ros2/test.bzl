@@ -27,7 +27,10 @@ def ros2_test(name, launch_file, nodes = None, deps = None, data = None, idl_dep
         deps: Additional Python deps that can be used by the launch file.
         data: Additional data that can be used by the launch file.
         idl_deps: Additional IDL deps that are used as runtime plugins.
-        use_pytest: If true, use pytest as the test driver.
+        use_pytest: If true, use pytest as the test driver, run via pytest-bazel
+            (https://github.com/aignas/pytest-bazel). This supports Bazel test features
+            such as --test_filter and shard_count; pytest-bazel can be configured with
+            PYTEST_BAZEL_* variables set via `env`.
         **kwargs: Forwarded to the underlying ros2_py_test; see
             https://bazel.build/reference/be/common-definitions#common-attributes-tests.
     """
@@ -90,9 +93,8 @@ def _ros2_launch_pytest_test(name, nodes, launch_file, deps, data, idl_deps, **k
         data = nodes + data,
         deps = [
             "@ros2_launch//:launch_pytest",
-            requirement("coverage"),
             requirement("pytest"),
-            requirement("pytest-cov"),
+            requirement("pytest-bazel"),
         ] + deps,
         **kwargs
     )
