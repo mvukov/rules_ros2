@@ -20,21 +20,13 @@ def _pytest_bazel_binary(name, srcs, main, binary_rule = py_binary, **kwargs):  
         **kwargs
     )
 
-def _rootpath(src):
-    """Returns the runfiles path of the given source file label."""
-    label = native.package_relative_label(src)
-    path = label.package + "/" + label.name if label.package else label.name
-    if label.repo_name:
-        path = "../{}/{}".format(label.repo_name, path)
-    return path
-
 def _pytest_kwargs(srcs, kwargs):
     """Passes `srcs` to pytest: as data, and their paths as the first args."""
-    kwargs["args"] = [_rootpath(src) for src in srcs] + kwargs.get("args", [])
+    kwargs["args"] = ["$(rootpaths {})".format(src) for src in srcs] + kwargs.get("args", [])
     kwargs["data"] = srcs + kwargs.get("data", [])
     return kwargs
 
-def _ros2_py_exec(target, name, srcs, main, set_up_ament, testonly, idl_deps, **kwargs):
+def _ros2_py_exec(target, name, srcs, main, set_up_ament, testonly, idl_deps, launcher_data = None, **kwargs):
     set_up_launcher = testonly or set_up_ament
     if set_up_launcher == False:
         target(name = name, srcs = srcs, main = main, **kwargs)
@@ -80,7 +72,8 @@ def _ros2_py_exec(target, name, srcs, main, set_up_ament, testonly, idl_deps, **
     sh_target(
         name = name,
         srcs = [launcher],
-        data = [target_impl_symlink],
+        # launcher_data can be referenced in args, e.g. via $(rootpath ...).
+        data = [target_impl_symlink] + (launcher_data or []),
         **launcher_target_kwargs
     )
 
@@ -145,6 +138,7 @@ def ros2_py_test(name, srcs, main = None, set_up_ament = True, idl_deps = None, 
         set_up_ament = set_up_ament,
         testonly = True,
         idl_deps = idl_deps,
+        launcher_data = srcs,
         **_pytest_kwargs(srcs, kwargs)
     )
 
