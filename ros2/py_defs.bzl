@@ -26,7 +26,7 @@ def _pytest_kwargs(srcs, kwargs):
     kwargs["data"] = srcs + kwargs.get("data", [])
     return kwargs
 
-def _ros2_py_exec(target, name, srcs, main, set_up_ament, testonly, idl_deps, launcher_data = None, **kwargs):
+def _ros2_py_exec(target, name, srcs, main, set_up_ament, testonly, idl_deps, args_data = None, **kwargs):
     set_up_launcher = testonly or set_up_ament
     if set_up_launcher == False:
         target(name = name, srcs = srcs, main = main, **kwargs)
@@ -72,8 +72,8 @@ def _ros2_py_exec(target, name, srcs, main, set_up_ament, testonly, idl_deps, la
     sh_target(
         name = name,
         srcs = [launcher],
-        # launcher_data can be referenced in args, e.g. via $(rootpath ...).
-        data = [target_impl_symlink] + (launcher_data or []),
+        # args_data can be referenced in args, e.g. via $(rootpath ...).
+        data = [target_impl_symlink] + (args_data or []),
         **launcher_target_kwargs
     )
 
@@ -138,7 +138,7 @@ def ros2_py_test(name, srcs, main = None, set_up_ament = True, idl_deps = None, 
         set_up_ament = set_up_ament,
         testonly = True,
         idl_deps = idl_deps,
-        launcher_data = srcs,
+        args_data = srcs,
         **_pytest_kwargs(srcs, kwargs)
     )
 
