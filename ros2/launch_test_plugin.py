@@ -129,6 +129,14 @@ def pytest_pycollect_makemodule(module_path, parent):
         entrypoint = getattr(_import(module_path, parent.config),
                              'generate_test_description', None)
     except Exception:
+        if '.' in module_path.stem:
+            # pytest's own import of e.g. `foo.launch.py` would fail as
+            # described in _import, hiding this error; so report it here.
+            return ImportErrorFile.from_parent(
+                parent,
+                path=module_path,
+                error=pytest.ExceptionInfo.from_current().getrepr(
+                    style='short'))
         # Let pytest's default collection report the error.
         return None
     if entrypoint is None:
@@ -178,6 +186,17 @@ def _import(path, config):
                                         root=config.rootpath,
                                         consider_namespace_packages=False)
     return sys.modules[name]
+
+
+class ImportErrorFile(pytest.File):
+    """A file which failed to import; reports the error on collection."""
+
+    def __init__(self, *, error, **kwargs):
+        super().__init__(**kwargs)
+        self.error = error
+
+    def collect(self):
+        raise self.CollectError(self.error)
 
 
 class LaunchTestCaseError(Exception):
