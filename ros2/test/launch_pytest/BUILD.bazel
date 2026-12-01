@@ -16,6 +16,19 @@ ros2_test(
 )
 
 ros2_test(
+    name = "launch_testing_dotted_name_tests",
+    size = "small",
+    launch_file = "launch_testing_dotted.launch.py",
+)
+
+ros2_test(
+    name = "launch_pytest_dotted_name_tests",
+    size = "small",
+    launch_file = "launch_pytest_dotted.launch.py",
+    nodes = [":hello"],
+)
+
+ros2_test(
     name = "ros2_test_rclpy_init_tests",
     size = "small",
     launch_file = "rclpy_init_tests.py",

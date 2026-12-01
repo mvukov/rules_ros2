@@ -60,6 +60,9 @@ This plugin maps that to pytest as follows:
 Launch arguments are given via `--launch-args name:=value ...`; see
 `pytest_addoption` and `pytest_load_initial_conftests`.
 
+Launch files are often named e.g. `foo.launch.py`; see `_import` for how such
+files are supported.
+
 Compared to upstream's launch_testing.pytest.hooks plugin, which this plugin
 replaces, this plugin:
 * collects any file defining `generate_test_description`;
@@ -71,6 +74,7 @@ launch_testing_ros is imported eagerly: it also imports e.g. rclpy.node,
 which launch files may rely on (as they did with the `launch_test` command).
 """
 import shlex
+import sys
 import unittest
 
 import launch_testing.loader
@@ -125,6 +129,14 @@ def pytest_pycollect_makemodule(module_path, parent):
         entrypoint = getattr(_import(module_path, parent.config),
                              'generate_test_description', None)
     except Exception:
+        if '.' in module_path.stem:
+            # pytest's own import of e.g. `foo.launch.py` would fail as
+            # described in _import, hiding this error; so report it here.
+            return ImportErrorFile.from_parent(
+                parent,
+                path=module_path,
+                error=pytest.ExceptionInfo.from_current().getrepr(
+                    style='short'))
         # Let pytest's default collection report the error.
         return None
     if entrypoint is None:
@@ -152,10 +164,39 @@ def pytest_runtest_makereport(item, call):
 
 
 def _import(path, config):
-    """Imports a launch file as launch_testing's own plugin does."""
-    return import_path(path,
-                       root=config.rootpath,
-                       consider_namespace_packages=False)
+    """Imports a test file, also if it has dots in its name.
+
+    pytest_pycollect_makemodule calls this for each file to collect, before
+    pytest itself imports it (if it's not a launch_testing file).
+
+    pytest's default import mode (`prepend`) imports e.g. `foo.launch.py` as
+    module `foo.launch`, which fails as there is no package `foo`. Hence,
+    import such a file in pytest's `importlib` mode, which supports any file
+    name, and register the module as `foo.launch` too, so that pytest's own
+    import of the file finds it.
+    """
+    name = path.stem
+    if '.' not in name:
+        return import_path(path,
+                           root=config.rootpath,
+                           consider_namespace_packages=False)
+    if name not in sys.modules:
+        sys.modules[name] = import_path(path,
+                                        mode='importlib',
+                                        root=config.rootpath,
+                                        consider_namespace_packages=False)
+    return sys.modules[name]
+
+
+class ImportErrorFile(pytest.File):
+    """A file which failed to import; reports the error on collection."""
+
+    def __init__(self, *, error, **kwargs):
+        super().__init__(**kwargs)
+        self.error = error
+
+    def collect(self):
+        raise self.CollectError(self.error)
 
 
 class LaunchTestCaseError(Exception):
