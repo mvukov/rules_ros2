@@ -48,8 +48,10 @@ This plugin maps that to pytest as follows:
   to run makes it run the test runs, with only the selected test cases, via
   launch_testing_ros's `LaunchTestRunner` (as the `launch_test` command does),
   and keep the outcome of each test case. Each item then just reports its
-  outcome. Hence, the first item's time and captured output cover the whole
-  launch.
+  outcome. Hence, the first item's captured output covers the whole launch.
+  As for timing, `pytest_runtest_makereport` reports the time of each test
+  case as measured by launch_testing, as the `launch_test` command does in its
+  JUnit XML; i.e. the time to start and shut down the launch isn't included.
 * Reporting: a failed test case raises `LaunchTestCaseError` with the
   description from unittest. If the launch itself fails, e.g. a process dies
   before the active test cases finish, launch_testing fails every test case of
@@ -135,6 +137,20 @@ def pytest_pycollect_makemodule(module_path, parent):
     return module
 
 
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_makereport(item, call):
+    """Reports the time of a launch_testing test case as measured by it.
+
+    pytest's duration of a LaunchTestCase item is the time its runtest() took,
+    which for the first item includes the whole launch.
+    """
+    report = yield
+    if (isinstance(item, LaunchTestCase) and report.when == 'call' and
+            item.duration is not None):
+        report.duration = item.duration
+    return report
+
+
 def _import(path, config):
     """Imports a launch file as launch_testing's own plugin does."""
     return import_path(path,
@@ -168,9 +184,11 @@ class _LaunchTestRuns:
     """Runs the test runs of a launch file once, and holds the outcomes.
 
     Shared by all items of a launch file. An outcome is a tuple of
-    `(status, details)`, with status `passed`, `failed`, `skipped` or
-    `xfailed`, keyed by the ID of the test case (`unittest.TestCase.id()`),
-    or by the name of the test run for a test run without test cases.
+    `(status, details, duration)`, with status `passed`, `failed`, `skipped`
+    or `xfailed`, and the duration of the test case in seconds as measured by
+    launch_testing (or None), keyed by the ID of the test case
+    (`unittest.TestCase.id()`), or by the name of the test run for a test run
+    without test cases.
     """
 
     def __init__(self, test_runs):
@@ -195,8 +213,8 @@ class _LaunchTestRuns:
                 self._error = e
         if self._error is not None:
             raise self._error
-        return self._outcomes.get(item.case_id,
-                                  ('failed', 'The test case did not run.'))
+        return self._outcomes.get(
+            item.case_id, ('failed', 'The test case did not run.', None))
 
     def _run(self, config, ids):
         """Runs the test cases with the given IDs, and returns the outcomes."""
@@ -222,29 +240,36 @@ class _LaunchTestRuns:
         runner.validate()
         results = runner.run()
 
-        # Map unittest's results to outcomes; later ones take precedence, as
+        # Map unittest's results to statuses; later ones take precedence, as
         # e.g. testCases has all test cases which were run, failed or not.
-        outcomes = {}
+        durations = {}
+        statuses = {}
         for test_run in test_runs:
             result = results.get(test_run)
             if result is None:
                 continue  # An earlier test run failed; this one didn't run.
             for case in result.testCases:
-                outcomes[case.id()] = ('passed', None)
+                statuses[case.id()] = ('passed', None)
             for case, _ in result.expectedFailures:
-                outcomes[case.id()] = ('xfailed', 'expected failure')
+                statuses[case.id()] = ('xfailed', 'expected failure')
             for case in result.unexpectedSuccesses:
-                outcomes[case.id()] = ('failed', 'Unexpected success')
+                statuses[case.id()] = ('failed', 'Unexpected success')
             for case, reason in result.skipped:
-                outcomes[case.id()] = ('skipped', reason)
+                statuses[case.id()] = ('skipped', reason)
             for case, description in result.failures + result.errors:
-                outcomes[case.id()] = ('failed', description)
+                statuses[case.id()] = ('failed', description)
             if not any(True for _ in test_run.all_cases()):
                 # A test run without test cases checks the launch only.
-                outcomes[str(test_run)] = (('passed',
+                statuses[str(test_run)] = (('passed',
                                             None) if result.wasSuccessful() else
                                            ('failed', 'The launch failed.'))
-        return outcomes
+            durations.update((case.id(), duration)
+                             for case, duration in result.testTimes.items())
+
+        return {
+            case_id: (status, details, durations.get(case_id))
+            for case_id, (status, details) in statuses.items()
+        }
 
 
 class LaunchTestModule(pytest.File):
@@ -298,9 +323,11 @@ class LaunchTestCase(pytest.Item):
         super().__init__(**kwargs)
         self.runs = runs
         self.case_id = case_id
+        # As measured by launch_testing, see pytest_runtest_makereport.
+        self.duration = None
 
     def runtest(self):
-        outcome, details = self.runs.outcome(self)
+        outcome, details, self.duration = self.runs.outcome(self)
         if outcome == 'failed':
             raise LaunchTestCaseError(details)
         if outcome == 'skipped':
