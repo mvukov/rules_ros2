@@ -11,12 +11,17 @@ a ROS launch test, just like `launch_test` would run it.
 
 launch_testing_ros is imported eagerly: it also imports e.g. rclpy.node,
 which launch files may rely on (as they did with the `launch_test` driver).
+
+Launch files are often named e.g. `foo.launch.py`, see
+pytest_pycollect_makemodule below for how these are supported.
 """
 import pathlib
 import shlex
+import sys
 
 import launch_testing_ros  # noqa: F401
 import pytest
+from _pytest.pathlib import import_path
 
 pytest_plugins = [
     'launch_pytest.plugin',
@@ -30,6 +35,27 @@ def pytest_load_initial_conftests(early_config, parser, args):
         split for arg in args for split in (
             shlex.split(arg) if arg.startswith('--launch-args ') else [arg])
     ]
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_pycollect_makemodule(module_path, parent):
+    """Makes files with dots in their names, e.g. `foo.launch.py`, importable.
+
+    pytest's default import mode (`prepend`), which launch_testing's plugin
+    always uses, imports `foo.launch.py` as module `foo.launch`, which fails as
+    there is no package `foo`. Hence, import such a file in pytest's
+    `importlib` mode, which supports any file name, and register the module as
+    `foo.launch` too, so that later imports of the file find it.
+
+    Returns None, so that the file is then collected as usual.
+    """
+    name = module_path.stem
+    if '.' in name and name not in sys.modules:
+        sys.modules[name] = import_path(module_path,
+                                        mode='importlib',
+                                        root=parent.config.rootpath,
+                                        consider_namespace_packages=False)
+    return None
 
 
 def pytest_launch_collect_makemodule(path, parent, entrypoint):
