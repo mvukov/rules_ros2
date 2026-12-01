@@ -1,24 +1,76 @@
-"""A pytest plugin that lets pytest drive ROS 2 launch files with tests.
+"""A pytest plugin that runs ROS 2 launch files with tests.
 
-It loads the launch_pytest and launch_testing pytest plugins, so it supports
-both launch_pytest and launch_testing launch files.
+ros2_test (//ros2:test.bzl) runs pytest (via pytest-bazel) on one launch file
+and loads this plugin with `-p ros2.launch_test_plugin`.
 
-launch_testing.pytest.hooks collects only launch files whose
-generate_test_description is marked with @pytest.mark.launch_test (or
-@pytest.mark.rostest), as a single pytest item for all test cases. Instead,
-this plugin collects any file defining generate_test_description, and makes
-a pytest item for each of its test cases, so that each test case gets its own
-result (e.g. in the JUnit XML) and can be selected (e.g. via --test_filter).
-All selected test cases of a test run are run in a single launch, as with
-`launch_test`, by the first of them to run; the others report its results.
+Background
+==========
+pytest works in two phases:
+1. Collection: pytest turns each given file into a tree of "nodes": the file
+   (a "module"), optionally grouping nodes (e.g. classes), and the tests
+   ("items") as leaves. Each item has an ID, e.g.
+   `path/tests.py::TestFoo::test_bar`, which is what reports (e.g. the JUnit
+   XML) and test selection (-k, Bazel's --test_filter) refer to.
+2. Run: pytest calls `runtest()` on each selected item, in order.
+A plugin customizes this by implementing "hooks": functions with well-known
+names, e.g. `pytest_addoption`, which pytest calls at certain points.
+
+There are two kinds of ROS 2 launch files with tests:
+* launch_pytest files: plain pytest tests using the `@launch_pytest.fixture`
+  and `@pytest.mark.launch` decorators. The upstream launch_pytest plugin,
+  which this plugin loads (see `pytest_plugins`), handles them.
+* launch_testing files: a `generate_test_description()` function, which
+  returns the launch description to start, and `unittest.TestCase` classes.
+  This plugin handles them, as described below.
+
+How launch_testing files are run
+================================
+A launch_testing file defines one or more "test runs": one by default, more if
+`generate_test_description` is parametrized via `launch_testing.parametrize`.
+For each test run, launch_testing:
+1. starts the launch description,
+2. runs the "active" test cases while the launched processes run,
+3. shuts the launch down, and
+4. runs the "post-shutdown" test cases (classes decorated with
+   `@launch_testing.post_shutdown_test()`), e.g. to check exit codes.
+So all test cases of a test run share one launch; they can't run on their own.
+
+This plugin maps that to pytest as follows:
+* Collection: for each file which defines `generate_test_description`,
+  `pytest_pycollect_makemodule` returns a `LaunchTestModule` instead of a
+  regular pytest module. Its children are a `LaunchTestClass` per
+  `unittest.TestCase` class, each with a `LaunchTestCase` item per test
+  method; e.g. `tests.py::TestFoo::test_bar`. This way each test case shows
+  up on its own in the JUnit XML, and can be selected via --test_filter.
+  A test run without test cases gets a single item, which checks that the
+  launch itself succeeds.
+* Run: all items of a file share a `_LaunchTestRuns` object. The first item
+  to run makes it run the test runs, with only the selected test cases, via
+  launch_testing_ros's `LaunchTestRunner` (as the `launch_test` command does),
+  and keep the outcome of each test case. Each item then just reports its
+  outcome. Hence, the first item's time and captured output cover the whole
+  launch.
+* Reporting: a failed test case raises `LaunchTestCaseError` with the
+  description from unittest. If the launch itself fails, e.g. a process dies
+  before the active test cases finish, launch_testing fails every test case of
+  that test run.
+
+Launch arguments are given via `--launch-args name:=value ...`; see
+`pytest_addoption` and `pytest_load_initial_conftests`.
+
+Launch files are often named e.g. `foo.launch.py`; see `_import` for how such
+files are supported.
+
+Compared to upstream's launch_testing.pytest.hooks plugin, which this plugin
+replaces, this plugin:
+* collects any file defining `generate_test_description`;
+  `@pytest.mark.launch_test` and `@pytest.mark.rostest` are accepted, but not
+  required, and
+* makes an item per test case, instead of a single item per file.
 
 launch_testing_ros is imported eagerly: it also imports e.g. rclpy.node,
-which launch files may rely on (as they did with the `launch_test` driver).
-
-Launch files are often named e.g. `foo.launch.py`, see
-pytest_pycollect_makemodule below for how these are supported.
+which launch files may rely on (as they did with the `launch_test` command).
 """
-import pathlib
 import shlex
 import sys
 import unittest
@@ -28,44 +80,58 @@ import launch_testing_ros
 import pytest
 from _pytest.pathlib import import_path
 
-pytest_plugins = [
-    'launch_pytest.plugin',
-    'launch_testing.pytest.hooks',
-]
+# Plugins which pytest loads along with this one.
+pytest_plugins = ['launch_pytest.plugin']
+
+
+def pytest_addoption(parser):
+    """Adds --launch-args, as launch_testing's own plugin does.
+
+    E.g. `--launch-args a:=1 b:=2` gives `[['a:=1', 'b:=2']]`.
+    """
+    parser.addoption('--launch-args',
+                     action='append',
+                     nargs='*',
+                     default=[],
+                     help='One or more launch arguments, e.g. name:=value')
+
+
+def pytest_configure(config):
+    """Registers the markers of launch_testing, to avoid warnings."""
+    for marker in ('launch_test', 'rostest'):
+        config.addinivalue_line(
+            'markers',
+            f'{marker}: mark generate_test_description as a launch test '
+            'entrypoint (optional)')
 
 
 def pytest_load_initial_conftests(early_config, parser, args):
-    # Bazel passes e.g. --test_arg="--launch-args a:=1 b:=2" as a single arg.
+    """Splits e.g. `--launch-args a:=1 b:=2`, given as one arg, into args.
+
+    Bazel passes e.g. --test_arg="--launch-args a:=1 b:=2" as a single arg.
+    This hook runs before pytest parses `args`, so it can still change them.
+    """
     args[:] = [
         split for arg in args for split in (
             shlex.split(arg) if arg.startswith('--launch-args ') else [arg])
     ]
 
 
-@pytest.hookimpl(tryfirst=True)
 def pytest_pycollect_makemodule(module_path, parent):
-    """Makes files with dots in their names, e.g. `foo.launch.py`, importable.
+    """Returns a LaunchTestModule for a launch_testing file, else None.
 
-    pytest's default import mode (`prepend`), which launch_testing's plugin
-    always uses, imports `foo.launch.py` as module `foo.launch`, which fails as
-    there is no package `foo`. Hence, import such a file in pytest's
-    `importlib` mode, which supports any file name, and register the module as
-    `foo.launch` too, so that later imports of the file find it.
-
-    Returns None, so that the file is then collected as usual.
+    pytest calls this for each Python file to collect; returning None lets
+    pytest (and e.g. the launch_pytest plugin) collect the file as usual.
     """
-    name = module_path.stem
-    if '.' in name and name not in sys.modules:
-        sys.modules[name] = import_path(module_path,
-                                        mode='importlib',
-                                        root=parent.config.rootpath,
-                                        consider_namespace_packages=False)
-    return None
-
-
-def pytest_launch_collect_makemodule(path, parent, entrypoint):
-    module = LaunchTestModule.from_parent(parent=parent,
-                                          path=pathlib.Path(path))
+    try:
+        entrypoint = getattr(_import(module_path, parent.config),
+                             'generate_test_description', None)
+    except Exception:
+        # Let pytest's default collection report the error.
+        return None
+    if entrypoint is None:
+        return None
+    module = LaunchTestModule.from_parent(parent, path=module_path)
     for mark in getattr(entrypoint, 'pytestmark', []):
         module.add_marker(
             getattr(pytest.mark, mark.name).with_args(*mark.args,
@@ -73,11 +139,37 @@ def pytest_launch_collect_makemodule(path, parent, entrypoint):
     return module
 
 
+def _import(path, config):
+    """Imports a test file, also if it has dots in its name.
+
+    pytest_pycollect_makemodule calls this for each file to collect, before
+    pytest itself imports it (if it's not a launch_testing file).
+
+    pytest's default import mode (`prepend`) imports e.g. `foo.launch.py` as
+    module `foo.launch`, which fails as there is no package `foo`. Hence,
+    import such a file in pytest's `importlib` mode, which supports any file
+    name, and register the module as `foo.launch` too, so that pytest's own
+    import of the file finds it.
+    """
+    name = path.stem
+    if '.' not in name:
+        return import_path(path,
+                           root=config.rootpath,
+                           consider_namespace_packages=False)
+    if name not in sys.modules:
+        sys.modules[name] = import_path(path,
+                                        mode='importlib',
+                                        root=config.rootpath,
+                                        consider_namespace_packages=False)
+    return sys.modules[name]
+
+
 class LaunchTestCaseError(Exception):
     """A test case failure, with the description reported by unittest."""
 
 
 def _cases(test_suite):
+    """Yields the test cases of a (nested) unittest.TestSuite."""
     for test in test_suite:
         if isinstance(test, unittest.TestSuite):
             yield from _cases(test)
@@ -86,6 +178,7 @@ def _cases(test_suite):
 
 
 def _select(test_suite, ids):
+    """Returns a unittest.TestSuite of the test cases with the given IDs."""
     selected = unittest.TestSuite(
         [case for case in _cases(test_suite) if case.id() in ids])
     # Don't drop test cases once run, as launch_testing.loader.TestRun does.
@@ -94,7 +187,13 @@ def _select(test_suite, ids):
 
 
 class _LaunchTestRuns:
-    """Runs the test runs of a launch file once, and holds the outcomes."""
+    """Runs the test runs of a launch file once, and holds the outcomes.
+
+    Shared by all items of a launch file. An outcome is a tuple of
+    `(status, details)`, with status `passed`, `failed`, `skipped` or
+    `xfailed`, keyed by the ID of the test case (`unittest.TestCase.id()`),
+    or by the name of the test run for a test run without test cases.
+    """
 
     def __init__(self, test_runs):
         self.test_runs = test_runs
@@ -102,6 +201,10 @@ class _LaunchTestRuns:
         self._error = None
 
     def outcome(self, item):
+        """Returns the outcome for an item, running the test runs if needed.
+
+        Only the test cases of the items which pytest selected are run.
+        """
         if self._outcomes is None and self._error is None:
             ids = {
                 i.case_id
@@ -118,6 +221,7 @@ class _LaunchTestRuns:
                                   ('failed', 'The test case did not run.'))
 
     def _run(self, config, ids):
+        """Runs the test cases with the given IDs, and returns the outcomes."""
         test_runs = []
         for test_run in self.test_runs:
             run_ids = {case.id() for case in test_run.all_cases()}
@@ -140,6 +244,8 @@ class _LaunchTestRuns:
         runner.validate()
         results = runner.run()
 
+        # Map unittest's results to outcomes; later ones take precedence, as
+        # e.g. testCases has all test cases which were run, failed or not.
         outcomes = {}
         for test_run in test_runs:
             result = results.get(test_run)
@@ -167,9 +273,7 @@ class LaunchTestModule(pytest.File):
     """A launch_testing launch file, with test cases grouped by class."""
 
     def collect(self):
-        module = import_path(self.path,
-                             root=self.config.rootpath,
-                             consider_namespace_packages=False)
+        module = _import(self.path, self.config)
         runs = _LaunchTestRuns(
             launch_testing.loader.LoadTestsFromPythonModule(
                 module, name=module.__name__))

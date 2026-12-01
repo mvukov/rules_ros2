@@ -49,11 +49,14 @@ test --build_tests_only
 # Show all the problems
 test --test_output=errors
 
-# More verbose pytest logs: -ra summarizes all non-passing tests (incl. skip
-# reasons), -vv lists each test and gives fuller assertion diffs.
-# Set via PYTEST_ADDOPTS (not --test_arg) so that only pytest-based tests see it.
-# This is an optional flag, purely for convenience.
-test --test_env=PYTEST_ADDOPTS="-ra -vv"
+# pytest options, set via PYTEST_ADDOPTS (not --test_arg) so that only
+# pytest-based tests see them:
+# * More verbose pytest logs (optional, purely for convenience): -ra summarizes
+#   all non-passing tests (incl. skip reasons), -vv lists each test and gives
+#   fuller assertion diffs.
+# * Strict testing (recommended): --strict-markers and --strict-config make
+#   unknown markers and config options an error.
+test --test_env=PYTEST_ADDOPTS="-ra -vv --strict-markers --strict-config"
 
 # To use a clang compiler, invoke Bazel with `--config=clang`.
 build:clang --repo_env=CC=clang
