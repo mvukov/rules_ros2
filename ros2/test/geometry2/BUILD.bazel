@@ -1,7 +1,6 @@
 load("@com_github_mvukov_rules_ros2//ros2:cc_defs.bzl", "ros2_cpp_test")
-load("@com_github_mvukov_rules_ros2//ros2:py_defs.bzl", "ros2_py_test")
+load("@com_github_mvukov_rules_ros2//ros2:py_defs.bzl", "pytest_test", "ros2_py_test")
 load("@com_github_mvukov_rules_ros2//ros2:test.bzl", "ros2_test")
-load("@rules_ros2_pip_deps//:requirements.bzl", "requirement")
 
 ros2_cpp_test(
     name = "tf2_core_tests",
@@ -55,24 +54,17 @@ ros2_cpp_test(
     ],
 )
 
-ros2_py_test(
+pytest_test(
     name = "tf2_py_tests",
-    size = "small",
     srcs = ["tf2_py_tests.py"],
-    main = "tf2_py_tests.py",
-    deps = [
-        requirement("pytest"),
-        "@ros2_geometry2//:tf2_py",
-    ],
+    deps = ["@ros2_geometry2//:tf2_py"],
 )
 
 ros2_py_test(
     name = "tf2_ros_py_tests",
     size = "small",
     srcs = ["tf2_ros_py_tests.py"],
-    main = "tf2_ros_py_tests.py",
     deps = [
-        requirement("pytest"),
         "@ros2_geometry2//:tf2_ros_py",
         "@ros2_rclpy//:rclpy",
     ],
@@ -85,7 +77,6 @@ ros2_test(
     nodes = [
         "@ros2_geometry2//:static_transform_publisher",
     ],
-    use_pytest = True,
 )
 
 ros2_test(
@@ -96,5 +87,4 @@ ros2_test(
         "@ros2_geometry2//:static_transform_publisher",
         "@ros2_geometry2//:tf2_echo",
     ],
-    use_pytest = True,
 )
