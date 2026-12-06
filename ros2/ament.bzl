@@ -37,20 +37,30 @@ _PACKAGE_XML_TEMPLATE = """\
 </package>
 """
 
-_RESOURCE_INDEX_PATH = "share/ament_index/resource_index"
+_SHARE_PATH = "share"
+_RESOURCE_INDEX_PATH = paths.join(_SHARE_PATH, "ament_index", "resource_index")
 _PACKAGES_PATH = paths.join(_RESOURCE_INDEX_PATH, "packages")
 _PACKAGE_XML = "package.xml"
 
+def _write_package_marker(ctx, prefix_path, package_name):
+    """Writes an (empty) marker file for the package in the ament index.
+
+    See https://github.com/ament/ament_cmake/blob/rolling/ament_cmake_core/doc/resource_index.md
+    """
+    marker = ctx.actions.declare_file(paths.join(prefix_path, _PACKAGES_PATH, package_name))
+    ctx.actions.write(marker, "")
+    return marker
+
 def _write_package_xml(ctx, prefix_path, package_name):
     package_xml = ctx.actions.declare_file(
-        paths.join(prefix_path, _PACKAGES_PATH, package_name, _PACKAGE_XML),
+        paths.join(prefix_path, _SHARE_PATH, package_name, _PACKAGE_XML),
     )
     ctx.actions.write(package_xml, _PACKAGE_XML_TEMPLATE.format(package_name = package_name))
     return package_xml
 
 def get_plugins_xml_path(plugin_package, plugin_target_name):
     """Returns prefix-path relative plugins XML file."""
-    return paths.join(_PACKAGES_PATH, plugin_package, plugin_target_name + "_plugins.xml")
+    return paths.join(_SHARE_PATH, plugin_package, plugin_target_name + "_plugins.xml")
 
 def _write_plugin_manifest(ctx, prefix_path, base_package, plugin_package, plugin_target_name):
     manifest = ctx.actions.declare_file(
@@ -127,13 +137,15 @@ def _ros2_ament_setup_rule_impl(ctx):
 
         base_package = _get_package_name(types_to_bases_and_names.values()[0][0])
         if base_package not in registered_packages:
+            outputs.append(_write_package_marker(ctx, prefix_path, base_package))
             outputs.append(_write_package_xml(ctx, prefix_path, base_package))
             registered_packages.append(base_package)
 
         plugin_package = _get_package_name(types_to_bases_and_names.keys()[0])
         if plugin_package not in registered_packages:
+            outputs.append(_write_package_marker(ctx, prefix_path, plugin_package))
             outputs.append(_write_package_xml(ctx, prefix_path, plugin_package))
-            registered_packages.append(base_package)
+            registered_packages.append(plugin_package)
 
         outputs.append(_write_plugin_manifest(
             ctx,
@@ -170,6 +182,7 @@ def _ros2_ament_setup_rule_impl(ctx):
         package_name = plugin.package_name
 
         if package_name not in registered_packages:
+            outputs.append(_write_package_marker(ctx, prefix_path, package_name))
             outputs.append(_write_package_xml(ctx, prefix_path, package_name))
             registered_packages.append(package_name)
 
@@ -202,6 +215,7 @@ def _ros2_ament_setup_rule_impl(ctx):
     for idl in idls:
         package_name = idl.package_name
         if package_name not in registered_packages:
+            outputs.append(_write_package_marker(ctx, prefix_path, package_name))
             outputs.append(_write_package_xml(ctx, prefix_path, package_name))
             registered_packages.append(package_name)
         idl_manifest_contents = []
@@ -210,7 +224,7 @@ def _ros2_ament_setup_rule_impl(ctx):
                 continue
             subdir = src.extension
             src_file = ctx.actions.declare_file(
-                paths.join(prefix_path, "share", package_name, subdir, src.basename),
+                paths.join(prefix_path, _SHARE_PATH, package_name, subdir, src.basename),
             )
             ctx.actions.symlink(
                 output = src_file,
@@ -226,7 +240,7 @@ def _ros2_ament_setup_rule_impl(ctx):
             for idl in idl.idl_files:
                 subdir = idl.dirname.split("/")[-1]
                 src_file = ctx.actions.declare_file(
-                    paths.join(prefix_path, "share", package_name, subdir, idl.basename),
+                    paths.join(prefix_path, _SHARE_PATH, package_name, subdir, idl.basename),
                 )
                 ctx.actions.symlink(
                     output = src_file,
