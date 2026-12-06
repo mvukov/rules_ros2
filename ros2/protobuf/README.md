@@ -50,6 +50,10 @@ void ToRos(const MyProtoType& proto, MyRosType* ros);
 void ToProto(const MyRosType& ros, MyProtoType* proto);
 ```
 
+Both functions overwrite every field of the output message. Reusing an output
+message across calls (e.g. in a subscription callback) therefore avoids
+reallocating the buffers of strings, `bytes` and repeated fields.
+
 ```python
 load("//ros2/protobuf:defs.bzl", "cpp_proto_ros2_converter_library")
 

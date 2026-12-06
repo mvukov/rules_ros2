@@ -148,6 +148,19 @@ _SCALARS_CC = """\
 
 namespace test_ros_msgs::proto_converters {
 
+namespace {
+
+void CopyBytes(const std::string& from, std::vector<uint8_t>* to) {
+  const auto* data = reinterpret_cast<const uint8_t*>(from.data());
+  to->assign(data, data + from.size());
+}
+
+void CopyBytes(const std::vector<uint8_t>& from, std::string* to) {
+  to->assign(reinterpret_cast<const char*>(from.data()), from.size());
+}
+
+}  // namespace
+
 void ToRos(const ros2::test::protobuf::Scalars& proto, test_ros_msgs::msg::Scalars* ros) {
   ros->f_double = proto.f_double();
   ros->f_float = proto.f_float();
@@ -163,7 +176,7 @@ void ToRos(const ros2::test::protobuf::Scalars& proto, test_ros_msgs::msg::Scala
   ros->f_sfixed64 = proto.f_sfixed64();
   ros->f_bool = proto.f_bool();
   ros->f_string = proto.f_string();
-  ros->f_bytes = std::vector<uint8_t>(proto.f_bytes().begin(), proto.f_bytes().end());
+  CopyBytes(proto.f_bytes(), &ros->f_bytes);
 }
 
 void ToProto(const test_ros_msgs::msg::Scalars& ros, ros2::test::protobuf::Scalars* proto) {
@@ -181,7 +194,7 @@ void ToProto(const test_ros_msgs::msg::Scalars& ros, ros2::test::protobuf::Scala
   proto->set_f_sfixed64(ros.f_sfixed64);
   proto->set_f_bool(ros.f_bool);
   proto->set_f_string(ros.f_string);
-  proto->set_f_bytes(std::string(ros.f_bytes.begin(), ros.f_bytes.end()));
+  CopyBytes(ros.f_bytes, proto->mutable_f_bytes());
 }
 
 }  // namespace test_ros_msgs::proto_converters
@@ -215,18 +228,20 @@ namespace test_ros_msgs::proto_converters {
 void ToRos(const ros2::test::protobuf::RepeatedFields& proto, test_ros_msgs::msg::RepeatedFields* ros) {
   ros->values.assign(proto.values().begin(), proto.values().end());
   ros->scores.assign(proto.scores().begin(), proto.scores().end());
-  ros->labels = std::vector<std::string>(proto.labels().begin(), proto.labels().end());
-  for (const auto& item : proto.points()) {
-    ros2_test_protobuf_point_proto_ros_msgs::proto_converters::ToRos(item, &ros->points.emplace_back());
+  ros->labels.assign(proto.labels().begin(), proto.labels().end());
+  ros->points.resize(proto.points_size());
+  for (int i = 0; i < proto.points_size(); ++i) {
+    ros2_test_protobuf_point_proto_ros_msgs::proto_converters::ToRos(proto.points(i), &ros->points[i]);
   }
 }
 
 void ToProto(const test_ros_msgs::msg::RepeatedFields& ros, ros2::test::protobuf::RepeatedFields* proto) {
   proto->mutable_values()->Assign(ros.values.begin(), ros.values.end());
   proto->mutable_scores()->Assign(ros.scores.begin(), ros.scores.end());
-  for (const auto& s : ros.labels) {
-    proto->add_labels(s);
-  }
+  proto->mutable_labels()->Assign(ros.labels.begin(), ros.labels.end());
+  // Cleared elements are kept and reused by add_points().
+  proto->clear_points();
+  proto->mutable_points()->Reserve(static_cast<int>(ros.points.size()));
   for (const auto& item : ros.points) {
     ros2_test_protobuf_point_proto_ros_msgs::proto_converters::ToProto(item, proto->add_points());
   }
@@ -343,13 +358,16 @@ ros2::test::protobuf::DeprecatedEnumValue::Color DeprecatedEnumValueColorToProto
 
 void ToRos(const ros2::test::protobuf::DeprecatedEnumValue& proto, test_ros_msgs::msg::DeprecatedEnumValue* ros) {
   ros->color = DeprecatedEnumValueColorToRos(proto.color());
-  for (const int v : proto.palette()) {
-    ros->palette.push_back(DeprecatedEnumValueColorToRos(v));
+  ros->palette.resize(proto.palette_size());
+  for (int i = 0; i < proto.palette_size(); ++i) {
+    ros->palette[i] = DeprecatedEnumValueColorToRos(proto.palette(i));
   }
 }
 
 void ToProto(const test_ros_msgs::msg::DeprecatedEnumValue& ros, ros2::test::protobuf::DeprecatedEnumValue* proto) {
   proto->set_color(DeprecatedEnumValueColorToProto(ros.color));
+  proto->clear_palette();
+  proto->mutable_palette()->Reserve(static_cast<int>(ros.palette.size()));
   for (const int32_t v : ros.palette) {
     proto->add_palette(DeprecatedEnumValueColorToProto(v));
   }

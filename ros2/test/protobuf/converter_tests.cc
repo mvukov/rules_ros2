@@ -332,6 +332,23 @@ TEST(TestScalarsConverter, GivenProtoScalars_WhenRoundTrip_ExpectSameProto) {
   EXPECT_EQ(original.SerializeAsString(), recovered.SerializeAsString());
 }
 
+TEST(TestScalarsConverter,
+     GivenReusedOutputs_WhenConvertedAgain_ExpectSameAsFreshOutputs) {
+  ros2::test::protobuf::Scalars second_proto;
+  second_proto.set_f_bytes("\x02");
+
+  scalars_msgs::msg::Scalars reused_ros;
+  scalars_msgs::proto_converters::ToRos(MakeProtoScalars(), &reused_ros);
+  scalars_msgs::proto_converters::ToRos(second_proto, &reused_ros);
+  scalars_msgs::msg::Scalars fresh_ros;
+  scalars_msgs::proto_converters::ToRos(second_proto, &fresh_ros);
+  EXPECT_EQ(reused_ros, fresh_ros);
+
+  ros2::test::protobuf::Scalars reused_proto = MakeProtoScalars();
+  scalars_msgs::proto_converters::ToProto(fresh_ros, &reused_proto);
+  EXPECT_EQ(reused_proto.SerializeAsString(), second_proto.SerializeAsString());
+}
+
 // ---------------------------------------------------------------------------
 // RepeatedFields converter tests (exercises repeated scalars, strings and
 // messages)
@@ -406,6 +423,26 @@ TEST(TestRepeatedFieldsConverter,
   repeated_msgs::proto_converters::ToProto(ros, &recovered);
 
   EXPECT_EQ(original.SerializeAsString(), recovered.SerializeAsString());
+}
+
+TEST(TestRepeatedFieldsConverter,
+     GivenReusedOutputs_WhenConvertedAgain_ExpectSameAsFreshOutputs) {
+  // Fewer elements than MakeProtoRepeatedFields(), so leftovers would show.
+  ros2::test::protobuf::RepeatedFields second_proto;
+  second_proto.add_labels("z");
+  second_proto.add_points()->set_z(5.0);
+
+  repeated_msgs::msg::RepeatedFields reused_ros;
+  repeated_msgs::proto_converters::ToRos(MakeProtoRepeatedFields(),
+                                         &reused_ros);
+  repeated_msgs::proto_converters::ToRos(second_proto, &reused_ros);
+  repeated_msgs::msg::RepeatedFields fresh_ros;
+  repeated_msgs::proto_converters::ToRos(second_proto, &fresh_ros);
+  EXPECT_EQ(reused_ros, fresh_ros);
+
+  ros2::test::protobuf::RepeatedFields reused_proto = MakeProtoRepeatedFields();
+  repeated_msgs::proto_converters::ToProto(fresh_ros, &reused_proto);
+  EXPECT_EQ(reused_proto.SerializeAsString(), second_proto.SerializeAsString());
 }
 
 // ---------------------------------------------------------------------------
@@ -502,6 +539,26 @@ TEST(TestDeprecatedEnumValueConverter,
   ASSERT_EQ(proto.palette_size(), 2);
   EXPECT_EQ(proto.palette(0), ProtoDeprecatedEnumValue::COLOR_UNKNOWN);
   EXPECT_EQ(proto.palette(1), ProtoDeprecatedEnumValue::COLOR_RED);
+}
+
+TEST(TestDeprecatedEnumValueConverter,
+     GivenReusedOutputs_WhenConvertedAgain_ExpectSameAsFreshOutputs) {
+  ProtoDeprecatedEnumValue first_proto;
+  first_proto.add_palette(ProtoDeprecatedEnumValue::COLOR_RED);
+  first_proto.add_palette(ProtoDeprecatedEnumValue::COLOR_BLUE);
+  ProtoDeprecatedEnumValue second_proto;
+  second_proto.add_palette(ProtoDeprecatedEnumValue::COLOR_BLUE);
+
+  RosDeprecatedEnumValue reused_ros;
+  enum_value_msgs::proto_converters::ToRos(first_proto, &reused_ros);
+  enum_value_msgs::proto_converters::ToRos(second_proto, &reused_ros);
+  RosDeprecatedEnumValue fresh_ros;
+  enum_value_msgs::proto_converters::ToRos(second_proto, &fresh_ros);
+  EXPECT_EQ(reused_ros, fresh_ros);
+
+  ProtoDeprecatedEnumValue reused_proto = first_proto;
+  enum_value_msgs::proto_converters::ToProto(fresh_ros, &reused_proto);
+  EXPECT_EQ(reused_proto.SerializeAsString(), second_proto.SerializeAsString());
 }
 
 // ---------------------------------------------------------------------------
