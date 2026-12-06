@@ -150,6 +150,11 @@ proto_library(
     srcs = ["deprecated_map.proto"],
 )
 
+proto_library(
+    name = "no_package_proto",
+    srcs = ["no_package.proto"],
+)
+
 pytest_test(
     name = "proto_to_ros2_msg_tests",
     srcs = ["tests.py"],
@@ -162,6 +167,7 @@ pytest_test(
         ":msg_enum_proto",
         ":nested_message_proto",
         ":no_message_proto",
+        ":no_package_proto",
         ":oneof_field_proto",
         ":point_proto",
         ":repeated_bytes_proto",

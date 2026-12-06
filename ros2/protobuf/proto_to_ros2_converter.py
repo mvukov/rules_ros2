@@ -19,16 +19,12 @@ For each proto message the tool emits two free functions in namespace
   void ToRos(const <ProtoType>& proto, <RosType>* ros);
   void ToProto(const <RosType>& ros, <ProtoType>* proto);
 
-Limitations mirror those of proto_to_ros2_msg.py:
-- Exactly one message definition per proto file.
-- Service definitions are not supported.
-- Message-type fields require a --dep_mapping entry so the ROS package can
-  be resolved.
-- Enum fields are supported (cast to/from int32_t). Only enums nested
-  inside the message are supported; file-level enums cause a build error.
-- Fields marked `deprecated = true` are silently skipped (not emitted).
-- Group fields are not supported.
-- Repeated bytes fields are not supported.
+The supported subset of proto is enforced by proto_to_ros2.validate_file(),
+the same check proto_to_ros2_msg.py runs, so both tools accept exactly the
+same proto files; see ros2/protobuf/README.md for the constraints.
+Message-type fields call the converters of the ROS package that defines them,
+so each imported proto needs a --dep_mapping entry. Enum fields are cast
+to/from int32_t. Fields marked `deprecated = true` are skipped.
 """
 import argparse
 import io
@@ -39,27 +35,6 @@ import em
 from google.protobuf.descriptor_pb2 import FieldDescriptorProto
 
 from ros2.protobuf import proto_to_ros2
-
-# ---------------------------------------------------------------------------
-# Field-type tables
-# ---------------------------------------------------------------------------
-
-# Proto scalar types → C++ type used in ROS structs.
-_SCALAR_CPP_TYPE = {
-    FieldDescriptorProto.TYPE_DOUBLE: 'double',
-    FieldDescriptorProto.TYPE_FLOAT: 'float',
-    FieldDescriptorProto.TYPE_INT32: 'int32_t',
-    FieldDescriptorProto.TYPE_INT64: 'int64_t',
-    FieldDescriptorProto.TYPE_UINT32: 'uint32_t',
-    FieldDescriptorProto.TYPE_UINT64: 'uint64_t',
-    FieldDescriptorProto.TYPE_SINT32: 'int32_t',
-    FieldDescriptorProto.TYPE_SINT64: 'int64_t',
-    FieldDescriptorProto.TYPE_FIXED32: 'uint32_t',
-    FieldDescriptorProto.TYPE_FIXED64: 'uint64_t',
-    FieldDescriptorProto.TYPE_SFIXED32: 'int32_t',
-    FieldDescriptorProto.TYPE_SFIXED64: 'int64_t',
-    FieldDescriptorProto.TYPE_BOOL: 'bool',
-}
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -75,44 +50,7 @@ def _to_snake_case(name):
 
 def _proto_package_to_ns(package):
     """Converts 'a.b.c' → 'a::b::c'."""
-    return '::'.join(package.split('.')) if package else ''
-
-
-def _get_ros2_pkg(path_to_pkg, path):
-    for actual_path, ros2_pkg in path_to_pkg.items():
-        if actual_path.endswith(path):
-            return ros2_pkg
-    raise ValueError(f'Failed to find ROS package for {path} proto file')
-
-
-def _build_proto_types_to_ros_pkgs(dep_descriptor_set_paths, dep_mapping,
-                                   main_proto_set, ros_package_name):
-    """Build {'.pkg.MsgName': 'dep_ros_package_name'} from dep descriptor sets.
-
-    Also scans the main descriptor set for sibling files (other sources in the
-    same proto_library target) and maps their message types to ros_package_name.
-    """
-    path_to_ros_pkg = proto_to_ros2.parse_dep_mapping(dep_mapping)
-    proto_types_to_ros_pkgs = {}
-
-    # Scan sibling files in the main descriptor set (same proto_library target).
-    for file_proto in main_proto_set.file:
-        if file_proto.name in path_to_ros_pkg:
-            continue  # Already covered by a dep_mapping.
-        # This is a sibling file; it belongs to the same ROS package.
-        pkg_prefix = '.' + file_proto.package if file_proto.package else ''
-        for msg in file_proto.message_type:
-            proto_types_to_ros_pkgs[
-                f'{pkg_prefix}.{msg.name}'] = ros_package_name
-
-    for ds_path in dep_descriptor_set_paths:
-        dep_set = proto_to_ros2.load_descriptor_set(ds_path)
-        for file_proto in dep_set.file:
-            ros_pkg = _get_ros2_pkg(path_to_ros_pkg, file_proto.name)
-            pkg_prefix = '.' + file_proto.package if file_proto.package else ''
-            for msg in file_proto.message_type:
-                proto_types_to_ros_pkgs[f'{pkg_prefix}.{msg.name}'] = ros_pkg
-    return proto_types_to_ros_pkgs
+    return package.replace('.', '::')
 
 
 # ---------------------------------------------------------------------------
@@ -120,8 +58,8 @@ def _build_proto_types_to_ros_pkgs(dep_descriptor_set_paths, dep_mapping,
 # ---------------------------------------------------------------------------
 
 
-def _field_conversions(message, proto_source, proto_types_to_ros_pkgs):
-    """Return (to_ros_lines, from_ros_lines, dep_pkgs).
+def _field_conversions(message, proto_type_to_ros_pkg):
+    """Return (to_ros_lines, from_ros_lines, dep_pkgs) for a validated message.
 
     Each entry in to_ros_lines / from_ros_lines is a C++ statement string
     (already indented with two spaces). dep_pkgs is the set of dep
@@ -131,17 +69,10 @@ def _field_conversions(message, proto_source, proto_types_to_ros_pkgs):
     from_ros = []
     dep_pkgs = set()
 
-    for field in message.field:
-        if field.options.deprecated:
-            continue
+    for field in proto_to_ros2.active_fields(message):
         name = field.name
         is_repeated = field.label == FieldDescriptorProto.LABEL_REPEATED
         ftype = field.type
-
-        if ftype in proto_to_ros2.UNSUPPORTED_TYPES:
-            sys.exit(f'Error: {proto_source}: field "{name}": '
-                     f'{proto_to_ros2.UNSUPPORTED_TYPES[ftype]} '
-                     'fields are not supported.')
 
         # ---- enum -----------------------------------------------------------
         if ftype == FieldDescriptorProto.TYPE_ENUM:
@@ -165,9 +96,6 @@ def _field_conversions(message, proto_source, proto_types_to_ros_pkgs):
 
         # ---- bytes ----------------------------------------------------------
         if ftype == FieldDescriptorProto.TYPE_BYTES:
-            if is_repeated:
-                sys.exit(f'Error: {proto_source}: field "{name}": '
-                         f'repeated bytes is not supported.')
             to_ros.append(f'  ros->{name} = std::vector<uint8_t>'
                           f'(proto.{name}().begin(), proto.{name}().end());')
             from_ros.append(
@@ -191,13 +119,7 @@ def _field_conversions(message, proto_source, proto_types_to_ros_pkgs):
 
         # ---- message --------------------------------------------------------
         if ftype == FieldDescriptorProto.TYPE_MESSAGE:
-            dep_pkg = proto_types_to_ros_pkgs.get(field.type_name)
-            if dep_pkg is None:
-                sys.exit(
-                    f'Error: {proto_source}: field "{name}" references '
-                    f'message type "{field.type_name}" with no dep_mapping '
-                    f'entry.  Add a --dep_mapping for the proto file that '
-                    f'defines it.')
+            dep_pkg = proto_type_to_ros_pkg[field.type_name]
             dep_pkgs.add(dep_pkg)
             conv = f'{dep_pkg}::proto_converters'
 
@@ -216,11 +138,7 @@ def _field_conversions(message, proto_source, proto_types_to_ros_pkgs):
                     f'  {conv}::ToProto(ros.{name}, proto->mutable_{name}());')
             continue
 
-        # ---- scalar (all remaining types) -----------------------------------
-        if ftype not in _SCALAR_CPP_TYPE:
-            sys.exit(f'Error: {proto_source}: field "{name}" has unknown '
-                     f'field type value {ftype}.')
-
+        # ---- numeric and bool scalars ---------------------------------------
         if is_repeated:
             to_ros.append(f'  ros->{name}.assign'
                           f'(proto.{name}().begin(), proto.{name}().end());')
@@ -294,7 +212,7 @@ def _render(template, context):
 
 
 def _convert(descriptor_set, proto_sources, ros_package_name,
-             proto_types_to_ros_pkgs, output_header, output_source):
+             proto_type_to_ros_pkg, output_header, output_source):
     """Generate converter .h and .cc for all proto sources in the descriptor."""
     messages = []
     dep_pkgs_all = set()
@@ -309,19 +227,11 @@ def _convert(descriptor_set, proto_sources, ros_package_name,
             sys.exit(f'Error: could not find proto source "{proto_source}" in '
                      f'the descriptor set.')
 
-        if file_proto.service:
-            sys.exit(f'Error: {proto_source}: services are not supported.')
-
-        num_msgs = len(file_proto.message_type)
-        if num_msgs != 1:
-            sys.exit(f'Error: {proto_source}: expected exactly 1 message '
-                     f'definition, got {num_msgs}.')
-
-        message = file_proto.message_type[0]
+        message = proto_to_ros2.validate_file(file_proto, proto_source,
+                                              proto_type_to_ros_pkg)
         msg_name = message.name
 
-        proto_ns = _proto_package_to_ns(file_proto.package)
-        proto_type = f'{proto_ns}::{msg_name}' if proto_ns else msg_name
+        proto_type = f'{_proto_package_to_ns(file_proto.package)}::{msg_name}'
         ros_type = f'{ros_package_name}::msg::{msg_name}'
 
         # Proto C++ include: replace .proto suffix with .pb.h
@@ -331,7 +241,7 @@ def _convert(descriptor_set, proto_sources, ros_package_name,
                        f'{_to_snake_case(msg_name)}.hpp')
 
         to_ros_lines, from_ros_lines, dep_pkgs = _field_conversions(
-            message, proto_source, proto_types_to_ros_pkgs)
+            message, proto_type_to_ros_pkg)
         dep_pkgs_all.update(dep_pkgs)
 
         to_ros_body = '\n'.join(to_ros_lines)
@@ -434,8 +344,8 @@ def main():
 
     proto_set = proto_to_ros2.load_descriptor_set(args.descriptor_set)
 
-    proto_types_to_ros_pkgs = _build_proto_types_to_ros_pkgs(
-        args.dep_descriptor_set, args.dep_mapping, proto_set,
+    proto_type_to_ros_pkg = proto_to_ros2.build_proto_type_to_ros_pkg(
+        proto_set, args.dep_descriptor_set, args.dep_mapping,
         args.ros_package_name)
 
     proto_sources = args.proto_source
@@ -448,7 +358,7 @@ def main():
         descriptor_set=proto_set,
         proto_sources=proto_sources,
         ros_package_name=args.ros_package_name,
-        proto_types_to_ros_pkgs=proto_types_to_ros_pkgs,
+        proto_type_to_ros_pkg=proto_type_to_ros_pkg,
         output_header=args.output_header,
         output_source=args.output_source,
     )

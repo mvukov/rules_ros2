@@ -65,14 +65,14 @@ class TestConvertFields:
 
     def test_repeated_scalar_fields(self, tmp_path):
         fp = _load('repeated_fields_proto', 'repeated_fields.proto')
-        msg_type_map = {
+        proto_type_to_ros_pkg = {
             '.ros2.test.protobuf.Point':
-                'ros2_test_protobuf_point_proto_ros_msgs/Point',
+                'ros2_test_protobuf_point_proto_ros_msgs',
         }
         out = tmp_path / 'RepeatedFields.msg'
         proto_to_ros2_msg._convert(fp, str(out),
                                    f'{_PKG}/repeated_fields.proto',
-                                   msg_type_map)
+                                   proto_type_to_ros_pkg)
         content = out.read_text()
         assert 'int32[] values' in content
         assert 'float32[] scores' in content
@@ -80,26 +80,26 @@ class TestConvertFields:
 
     def test_repeated_message_field(self, tmp_path):
         fp = _load('repeated_fields_proto', 'repeated_fields.proto')
-        msg_type_map = {
+        proto_type_to_ros_pkg = {
             '.ros2.test.protobuf.Point':
-                'ros2_test_protobuf_point_proto_ros_msgs/Point',
+                'ros2_test_protobuf_point_proto_ros_msgs',
         }
         out = tmp_path / 'RepeatedFields.msg'
         proto_to_ros2_msg._convert(fp, str(out),
                                    f'{_PKG}/repeated_fields.proto',
-                                   msg_type_map)
+                                   proto_type_to_ros_pkg)
         content = out.read_text()
         assert 'ros2_test_protobuf_point_proto_ros_msgs/Point[] points' in content  # noqa
 
     def test_message_dep_field(self, tmp_path):
         fp = _load('transform_proto', 'transform.proto')
-        msg_type_map = {
+        proto_type_to_ros_pkg = {
             '.ros2.test.protobuf.Point':
-                'ros2_test_protobuf_point_proto_ros_msgs/Point',
+                'ros2_test_protobuf_point_proto_ros_msgs',
         }
         out = tmp_path / 'Transform.msg'
         proto_to_ros2_msg._convert(fp, str(out), f'{_PKG}/transform.proto',
-                                   msg_type_map)
+                                   proto_type_to_ros_pkg)
         content = out.read_text()
         assert 'ros2_test_protobuf_point_proto_ros_msgs/Point point' in content
 
@@ -107,16 +107,16 @@ class TestConvertFields:
         """SiblingRef references SiblingBase; both in the same proto_library."""
         fp = _load('sibling_proto', 'sibling_ref.proto')
         pkg = 'ros2_test_protobuf_sibling_proto_ros_msgs'
-        msg_type_map = proto_to_ros2_msg._build_msg_type_map(
+        proto_type_to_ros_pkg = proto_to_ros2.build_proto_type_to_ros_pkg(
+            main_proto_set=proto_to_ros2.load_descriptor_set(
+                _ds('sibling_proto')),
             dep_descriptor_set_paths=[],
             dep_mapping=[],
-            main_descriptor_set_path=_ds('sibling_proto'),
-            proto_source=f'{_PKG}/sibling_ref.proto',
             self_ros_package=pkg,
         )
         out = tmp_path / 'SiblingRef.msg'
         proto_to_ros2_msg._convert(fp, str(out), f'{_PKG}/sibling_ref.proto',
-                                   msg_type_map)
+                                   proto_type_to_ros_pkg)
         content = out.read_text()
         assert f'{pkg}/SiblingBase base' in content
         assert f'{pkg}/SiblingBase[] items' in content
@@ -155,11 +155,18 @@ class TestConvertFields:
 class TestRejectInvalidProto:
     """Tests that the converter rejects each documented constraint violation."""
 
-    def _assert_error(self, fp, proto_file, msg_type_map, fragment, tmp_path):
+    def _assert_error(self, fp, proto_file, proto_type_to_ros_pkg, fragment,
+                      tmp_path):
         with pytest.raises(SystemExit) as exc:
             proto_to_ros2_msg._convert(fp, str(tmp_path / 'out.msg'),
-                                       f'{_PKG}/{proto_file}', msg_type_map)
+                                       f'{_PKG}/{proto_file}',
+                                       proto_type_to_ros_pkg)
         assert fragment in str(exc.value.code)
+
+    def test_rejects_missing_package(self, tmp_path):
+        fp = _load('no_package_proto', 'no_package.proto')
+        self._assert_error(fp, 'no_package.proto', {},
+                           'a package declaration is required', tmp_path)
 
     def test_rejects_zero_messages(self, tmp_path):
         fp = _load('no_message_proto', 'no_message.proto')
@@ -225,7 +232,7 @@ class TestConverterSkipsDeprecated:
         fp = _load(target, proto_file)
         message = fp.message_type[0]
         to_ros, from_ros, _ = proto_to_ros2_converter._field_conversions(
-            message, f'{_PKG}/{proto_file}', {})
+            message, {})
         return to_ros, from_ros
 
     def test_deprecated_scalar_not_in_generated_code(self):
@@ -235,3 +242,20 @@ class TestConverterSkipsDeprecated:
         assert any('active' in line for line in all_lines)
         assert any('keep_me' in line for line in all_lines)
         assert not any('legacy' in line for line in all_lines)
+
+
+class TestConverterValidation:
+    """Tests that the C++ converter generator runs the shared validation."""
+
+    def test_rejects_oneof_field(self, tmp_path):
+        with pytest.raises(SystemExit) as exc:
+            proto_to_ros2_converter._convert(
+                descriptor_set=proto_to_ros2.load_descriptor_set(
+                    _ds('oneof_field_proto')),
+                proto_sources=[f'{_PKG}/oneof_field.proto'],
+                ros_package_name='ros2_test_protobuf_oneof_field_proto_ros_msgs',
+                proto_type_to_ros_pkg={},
+                output_header=str(tmp_path / 'proto_converters.h'),
+                output_source=str(tmp_path / 'proto_converters.cc'),
+            )
+        assert 'oneof' in str(exc.value.code)

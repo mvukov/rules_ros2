@@ -11,19 +11,18 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-"""Protobuf ROS 2 utilities.
+"""Rules for generating ROS 2 interfaces and C++ converters from protos.
 
-Limitations:
-- One proto file must correspond to exactly one message definition.
-- Service definitions in a proto file cause a build error.
-- Message-type fields are supported as cross-package ROS2 references (e.g.
-  `pkg/Type`). Each proto dep must have a corresponding
-  proto_ros2_interface_library so the package name can be resolved.
-- Enum fields are supported (mapped to int32 with named constants).
-  Only enums defined in the same proto file are supported.
-- Group fields are not supported.
-- Repeated scalar and message fields map to dynamic ROS2 arrays.
-- Proto `bytes` fields map to `uint8[]` in ROS2.
+Each proto file must declare a package and define exactly one top-level
+message named after the file (e.g. `point.proto` -> `Point`). Proto deps are
+converted transitively through aspects, and message-type fields become
+references to the dep's generated ROS 2 package.
+
+Not supported (build error): services, nested message types, file-level and
+cross-file enums, `oneof`, `map`, groups and `repeated bytes`. Fields marked
+`deprecated = true` are skipped.
+
+See ros2/protobuf/README.md for naming conventions and the type mapping.
 """
 
 load("@bazel_skylib//lib:paths.bzl", "paths")

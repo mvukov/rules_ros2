@@ -121,6 +121,10 @@ namespace that users actually write in their `.proto` files.
 
 ## Limitations and constraints
 
+Both generators (`.msg` and C++ converters) run the same validation, so a proto
+file is either accepted or rejected by both.
+
+- **Package required.** Each `.proto` source must declare a `package`.
 - **One message per file.** Each `.proto` source must define exactly one
   top-level message, and its name must be the PascalCase form of the filename
   stem (e.g. `point.proto` → `Point`).
