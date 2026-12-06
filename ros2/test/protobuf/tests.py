@@ -228,20 +228,73 @@ class TestRejectInvalidProto:
 class TestConverterSkipsDeprecated:
     """Tests that the C++ converter generator skips deprecated fields."""
 
-    def _field_lines(self, target, proto_file):
-        fp = _load(target, proto_file)
-        message = fp.message_type[0]
-        to_ros, from_ros, _ = proto_to_ros2_converter._field_conversions(
-            message, {})
-        return to_ros, from_ros
+    def test_deprecated_scalar_not_in_generated_code(self, tmp_path):
+        header = tmp_path / 'proto_converters.h'
+        source = tmp_path / 'proto_converters.cc'
+        proto_to_ros2_converter._convert(
+            descriptor_set=proto_to_ros2.load_descriptor_set(
+                _ds('deprecated_field_proto')),
+            proto_sources=[f'{_PKG}/deprecated_field.proto'],
+            ros_package_name='deprecated_field_ros_msgs',
+            proto_type_to_ros_pkg={},
+            output_header=str(header),
+            output_source=str(source),
+        )
+        content = source.read_text()
+        assert 'ros->active = proto.active();' in content
+        assert 'proto->set_keep_me(ros.keep_me);' in content
+        assert 'legacy' not in content
 
-    def test_deprecated_scalar_not_in_generated_code(self):
-        to_ros, from_ros = self._field_lines('deprecated_field_proto',
-                                             'deprecated_field.proto')
-        all_lines = to_ros + from_ros
-        assert any('active' in line for line in all_lines)
-        assert any('keep_me' in line for line in all_lines)
-        assert not any('legacy' in line for line in all_lines)
+
+class TestConverterRendering:
+    """Tests the code rendered by the converter templates per field kind."""
+
+    def _render(self, tmp_path, target, proto_file, proto_type_to_ros_pkg):
+        header = tmp_path / 'proto_converters.h'
+        source = tmp_path / 'proto_converters.cc'
+        proto_to_ros2_converter._convert(
+            descriptor_set=proto_to_ros2.load_descriptor_set(_ds(target)),
+            proto_sources=[f'{_PKG}/{proto_file}'],
+            ros_package_name='test_ros_msgs',
+            proto_type_to_ros_pkg=proto_type_to_ros_pkg,
+            output_header=str(header),
+            output_source=str(source),
+        )
+        return header.read_text(), source.read_text()
+
+    def test_scalars(self, tmp_path):
+        header, source = self._render(tmp_path, 'scalars_proto',
+                                      'scalars.proto', {})
+        assert '#include "ros2/test/protobuf/scalars.pb.h"' in header
+        assert '#include "test_ros_msgs/msg/scalars.hpp"' in header
+        assert 'ros->f_double = proto.f_double();' in source
+        assert 'proto->set_f_bool(ros.f_bool);' in source
+        assert 'ros->f_string = proto.f_string();' in source
+        assert ('ros->f_bytes = std::vector<uint8_t>'
+                '(proto.f_bytes().begin(), proto.f_bytes().end());') in source
+        assert (
+            'proto->set_f_bytes'
+            '(std::string(ros.f_bytes.begin(), ros.f_bytes.end()));') in source
+
+    def test_repeated_fields(self, tmp_path):
+        point_pkg = 'ros2_test_protobuf_point_proto_ros_msgs'
+        _, source = self._render(tmp_path, 'repeated_fields_proto',
+                                 'repeated_fields.proto',
+                                 {'.ros2.test.protobuf.Point': point_pkg})
+        assert f'#include "{point_pkg}/proto_converters.h"' in source
+        assert ('ros->values.assign'
+                '(proto.values().begin(), proto.values().end());') in source
+        assert ('proto->mutable_values()->Assign'
+                '(ros.values.begin(), ros.values.end());') in source
+        assert ('ros->labels = std::vector<std::string>'
+                '(proto.labels().begin(), proto.labels().end());') in source
+        assert ('  for (const auto& s : ros.labels) {\n'
+                '    proto->add_labels(s);\n'
+                '  }\n') in source
+        assert ('  for (const auto& item : proto.points()) {\n'
+                f'    {point_pkg}::proto_converters::ToRos'
+                '(item, &ros->points.emplace_back());\n'
+                '  }\n') in source
 
 
 class TestConverterValidation:

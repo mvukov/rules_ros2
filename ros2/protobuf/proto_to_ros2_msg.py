@@ -24,6 +24,7 @@ see ros2/protobuf/README.md for the full list of constraints. Mapping:
 - Fields marked `deprecated = true` are skipped.
 """
 import argparse
+import functools
 import os
 import sys
 
@@ -83,36 +84,33 @@ def _ros_field_type(field, proto_type_to_ros_pkg):
     return ros_type + '[]' if is_repeated else ros_type
 
 
+def _used_enums(file_proto, message, fields):
+    """Returns the message's enum types used by fields, in order of first use.
+    """
+    message_fq_name = proto_to_ros2.fq_type_name(file_proto.package,
+                                                 message.name)
+    enums = {f'{message_fq_name}.{e.name}': e for e in message.enum_type}
+    used = {}
+    for field in fields:
+        if field.type == FieldDescriptorProto.TYPE_ENUM:
+            used.setdefault(field.type_name, enums[field.type_name])
+    return list(used.values())
+
+
 def _convert(file_proto, output_path, proto_source, proto_type_to_ros_pkg):
     """Validate and convert a FileDescriptorProto to a ROS .msg file."""
     message = proto_to_ros2.validate_file(file_proto, proto_source,
                                           proto_type_to_ros_pkg)
     fields = proto_to_ros2.active_fields(message)
-
-    lines = [f'# Generated from proto source: {proto_source}', '']
-
-    # Emit enum constants before fields, once per enum type, in order of use.
-    message_fq_name = proto_to_ros2.fq_type_name(file_proto.package,
-                                                 message.name)
-    enums = {f'{message_fq_name}.{e.name}': e for e in message.enum_type}
-    emitted_enums = set()
-    for field in fields:
-        if (field.type != FieldDescriptorProto.TYPE_ENUM or
-                field.type_name in emitted_enums):
-            continue
-        enum_desc = enums[field.type_name]
-        lines.append(f'# {enum_desc.name} constants')
-        for ev in enum_desc.value:
-            lines.append(f'int32 {ev.name}={ev.number}')
-        lines.append('')
-        emitted_enums.add(field.type_name)
-
-    for field in fields:
-        lines.append(
-            f'{_ros_field_type(field, proto_type_to_ros_pkg)} {field.name}')
-
-    with open(output_path, 'w') as f:
-        f.write('\n'.join(lines) + '\n')
+    proto_to_ros2.render_template(
+        'message.msg.em',
+        output_path,
+        proto_source=proto_source,
+        enums=_used_enums(file_proto, message, fields),
+        fields=fields,
+        ros_field_type=functools.partial(
+            _ros_field_type, proto_type_to_ros_pkg=proto_type_to_ros_pkg),
+    )
 
 
 def main():

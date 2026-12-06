@@ -15,12 +15,15 @@
 
 Holds what proto_to_ros2_msg.py and proto_to_ros2_converter.py have in common:
 loading descriptor sets, mapping proto message types to ROS 2 packages, and
-validating that a proto file is convertible. Both tools call validate_file()
-so they accept and reject exactly the same proto files.
+validating that a proto file is convertible, and rendering the empy templates
+(`<output>.em` files next to this module). Both tools call validate_file() so
+they accept and reject exactly the same proto files.
 """
+import io
 import pathlib
 import sys
 
+import em
 from google.protobuf import descriptor_pb2
 from google.protobuf.descriptor_pb2 import FieldDescriptorProto
 
@@ -47,6 +50,41 @@ SCALAR_TYPES = frozenset({
 UNSUPPORTED_TYPES = {
     FieldDescriptorProto.TYPE_GROUP: 'group',
 }
+
+_TEMPLATE_DIR = pathlib.Path(__file__).parent
+
+
+class _Interpreter(em.Interpreter):
+    """An empy interpreter that leaves sys.stdout alone.
+
+    empy 3 replaces sys.stdout with a proxy on construction and raises
+    "interpreter stdout proxy lost" once anything else swaps sys.stdout, e.g.
+    pytest output capturing between tests. Templates only write to the given
+    output stream, so the proxy is not needed. OVERRIDE_OPT=False disables the
+    remaining proxy calls.
+    """
+
+    def installProxy(self):  # noqa: N802 (overrides an empy method)
+        pass
+
+
+def render_template(template_name, output_path, **context):
+    """Renders an empy template from this directory and writes the result.
+
+    The keyword arguments are available as globals inside the template.
+    """
+    template_path = _TEMPLATE_DIR / template_name
+    output = io.StringIO()
+    interpreter = _Interpreter(output=output,
+                               options={em.OVERRIDE_OPT: False},
+                               globals=dict(context))
+    try:
+        interpreter.string(template_path.read_text(), str(template_path))
+        # Read the result before shutdown(), which closes the output stream.
+        rendered = output.getvalue()
+    finally:
+        interpreter.shutdown()
+    pathlib.Path(output_path).write_text(rendered)
 
 
 def load_descriptor_set(path):
