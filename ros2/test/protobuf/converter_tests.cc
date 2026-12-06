@@ -11,15 +11,28 @@
 // WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 // See the License for the specific language governing permissions and
 // limitations under the License.
+#include <string>
+#include <vector>
+
 #include "gtest/gtest.h"
 
+#include "ros2_test_protobuf_all_fields_deprecated_proto_ros_msgs/proto_converters.h"
 #include "ros2_test_protobuf_deprecated_enum_value_proto_ros_msgs/proto_converters.h"
 #include "ros2_test_protobuf_deprecated_field_proto_ros_msgs/proto_converters.h"
+#include "ros2_test_protobuf_deprecated_message_proto_ros_msgs/proto_converters.h"
 #include "ros2_test_protobuf_point_proto_ros_msgs/proto_converters.h"
+#include "ros2_test_protobuf_repeated_fields_proto_ros_msgs/proto_converters.h"
+#include "ros2_test_protobuf_scalars_proto_ros_msgs/proto_converters.h"
 #include "ros2_test_protobuf_transform_proto_ros_msgs/proto_converters.h"
 
+namespace all_deprecated_msgs =
+    ros2_test_protobuf_all_fields_deprecated_proto_ros_msgs;
 namespace enum_value_msgs =
     ros2_test_protobuf_deprecated_enum_value_proto_ros_msgs;
+namespace deprecated_message_msgs =
+    ros2_test_protobuf_deprecated_message_proto_ros_msgs;
+namespace repeated_msgs = ros2_test_protobuf_repeated_fields_proto_ros_msgs;
+namespace scalars_msgs = ros2_test_protobuf_scalars_proto_ros_msgs;
 
 namespace {
 
@@ -251,6 +264,151 @@ TEST(TestEventConverter, GivenProtoEvent_WhenRoundTrip_ExpectSameProto) {
 }
 
 // ---------------------------------------------------------------------------
+// Scalars converter tests (exercises every scalar type, including bytes)
+// ---------------------------------------------------------------------------
+
+ros2::test::protobuf::Scalars MakeProtoScalars() {
+  ros2::test::protobuf::Scalars proto;
+  proto.set_f_double(1.5);
+  proto.set_f_float(2.5f);
+  proto.set_f_int32(-3);
+  proto.set_f_int64(-4'000'000'000);
+  proto.set_f_uint32(5);
+  proto.set_f_uint64(6'000'000'000);
+  proto.set_f_sint32(-7);
+  proto.set_f_sint64(-8);
+  proto.set_f_fixed32(9);
+  proto.set_f_fixed64(10);
+  proto.set_f_sfixed32(-11);
+  proto.set_f_sfixed64(-12);
+  proto.set_f_bool(true);
+  proto.set_f_string("text");
+  // Includes a NUL and a byte above 0x7f to check binary-safe copying.
+  proto.set_f_bytes(std::string("\x01\x00\xff", 3));
+  return proto;
+}
+
+TEST(TestScalarsConverter, GivenProtoScalars_WhenToRos_ExpectSameFieldValues) {
+  const auto proto = MakeProtoScalars();
+
+  scalars_msgs::msg::Scalars ros;
+  scalars_msgs::proto_converters::ToRos(proto, &ros);
+
+  EXPECT_DOUBLE_EQ(ros.f_double, 1.5);
+  EXPECT_FLOAT_EQ(ros.f_float, 2.5f);
+  EXPECT_EQ(ros.f_int32, -3);
+  EXPECT_EQ(ros.f_int64, -4'000'000'000);
+  EXPECT_EQ(ros.f_uint32, 5u);
+  EXPECT_EQ(ros.f_uint64, 6'000'000'000u);
+  EXPECT_EQ(ros.f_sint32, -7);
+  EXPECT_EQ(ros.f_sint64, -8);
+  EXPECT_EQ(ros.f_fixed32, 9u);
+  EXPECT_EQ(ros.f_fixed64, 10u);
+  EXPECT_EQ(ros.f_sfixed32, -11);
+  EXPECT_EQ(ros.f_sfixed64, -12);
+  EXPECT_EQ(ros.f_bool, true);
+  EXPECT_EQ(ros.f_string, "text");
+  EXPECT_EQ(ros.f_bytes, (std::vector<uint8_t>{0x01, 0x00, 0xff}));
+}
+
+TEST(TestScalarsConverter, GivenRosBytes_WhenToProto_ExpectSameBytes) {
+  scalars_msgs::msg::Scalars ros;
+  ros.f_bytes = {0x00, 0x80, 0x7f};
+
+  ros2::test::protobuf::Scalars proto;
+  scalars_msgs::proto_converters::ToProto(ros, &proto);
+
+  EXPECT_EQ(proto.f_bytes(), std::string("\x00\x80\x7f", 3));
+}
+
+TEST(TestScalarsConverter, GivenProtoScalars_WhenRoundTrip_ExpectSameProto) {
+  const auto original = MakeProtoScalars();
+
+  scalars_msgs::msg::Scalars ros;
+  scalars_msgs::proto_converters::ToRos(original, &ros);
+  ros2::test::protobuf::Scalars recovered;
+  scalars_msgs::proto_converters::ToProto(ros, &recovered);
+
+  EXPECT_EQ(original.SerializeAsString(), recovered.SerializeAsString());
+}
+
+// ---------------------------------------------------------------------------
+// RepeatedFields converter tests (exercises repeated scalars, strings and
+// messages)
+// ---------------------------------------------------------------------------
+
+ros2::test::protobuf::RepeatedFields MakeProtoRepeatedFields() {
+  ros2::test::protobuf::RepeatedFields proto;
+  proto.add_values(1);
+  proto.add_values(-2);
+  proto.add_scores(0.5f);
+  proto.add_labels("a");
+  proto.add_labels("bc");
+  auto* first = proto.add_points();
+  first->set_x(1.0);
+  first->set_label("first");
+  first->add_values(0.25f);
+  auto* second = proto.add_points();
+  second->set_y(2.0);
+  second->set_id(7);
+  return proto;
+}
+
+TEST(TestRepeatedFieldsConverter,
+     GivenProtoRepeatedFields_WhenToRos_ExpectSameElements) {
+  const auto proto = MakeProtoRepeatedFields();
+
+  repeated_msgs::msg::RepeatedFields ros;
+  repeated_msgs::proto_converters::ToRos(proto, &ros);
+
+  EXPECT_EQ(ros.values, (std::vector<int32_t>{1, -2}));
+  EXPECT_EQ(ros.scores, (std::vector<float>{0.5f}));
+  EXPECT_EQ(ros.labels, (std::vector<std::string>{"a", "bc"}));
+  ASSERT_EQ(ros.points.size(), 2u);
+  EXPECT_DOUBLE_EQ(ros.points[0].x, 1.0);
+  EXPECT_EQ(ros.points[0].label, "first");
+  EXPECT_EQ(ros.points[0].values, (std::vector<float>{0.25f}));
+  EXPECT_DOUBLE_EQ(ros.points[1].y, 2.0);
+  EXPECT_EQ(ros.points[1].id, 7);
+}
+
+TEST(TestRepeatedFieldsConverter,
+     GivenRosRepeatedFields_WhenToProto_ExpectSameElements) {
+  repeated_msgs::msg::RepeatedFields ros;
+  ros.values = {3};
+  ros.labels = {"x", "", "yz"};
+  ros.points.resize(2);
+  ros.points[0].z = 3.0;
+  ros.points[1].valid = true;
+
+  ros2::test::protobuf::RepeatedFields proto;
+  repeated_msgs::proto_converters::ToProto(ros, &proto);
+
+  ASSERT_EQ(proto.values_size(), 1);
+  EXPECT_EQ(proto.values(0), 3);
+  EXPECT_EQ(proto.scores_size(), 0);
+  ASSERT_EQ(proto.labels_size(), 3);
+  EXPECT_EQ(proto.labels(0), "x");
+  EXPECT_EQ(proto.labels(1), "");
+  EXPECT_EQ(proto.labels(2), "yz");
+  ASSERT_EQ(proto.points_size(), 2);
+  EXPECT_DOUBLE_EQ(proto.points(0).z(), 3.0);
+  EXPECT_EQ(proto.points(1).valid(), true);
+}
+
+TEST(TestRepeatedFieldsConverter,
+     GivenProtoRepeatedFields_WhenRoundTrip_ExpectSameProto) {
+  const auto original = MakeProtoRepeatedFields();
+
+  repeated_msgs::msg::RepeatedFields ros;
+  repeated_msgs::proto_converters::ToRos(original, &ros);
+  ros2::test::protobuf::RepeatedFields recovered;
+  repeated_msgs::proto_converters::ToProto(ros, &recovered);
+
+  EXPECT_EQ(original.SerializeAsString(), recovered.SerializeAsString());
+}
+
+// ---------------------------------------------------------------------------
 // DeprecatedField converter tests (verifies deprecated fields are excluded)
 // ---------------------------------------------------------------------------
 
@@ -344,6 +502,59 @@ TEST(TestDeprecatedEnumValueConverter,
   ASSERT_EQ(proto.palette_size(), 2);
   EXPECT_EQ(proto.palette(0), ProtoDeprecatedEnumValue::COLOR_UNKNOWN);
   EXPECT_EQ(proto.palette(1), ProtoDeprecatedEnumValue::COLOR_RED);
+}
+
+// ---------------------------------------------------------------------------
+// AllFieldsDeprecated converter tests (the ROS message has no fields)
+// ---------------------------------------------------------------------------
+
+TEST(TestAllFieldsDeprecatedConverter,
+     GivenProtoWithDeprecatedField_WhenRoundTrip_ExpectEmptyProto) {
+  ros2::test::protobuf::AllFieldsDeprecated original;
+  original.GetReflection()->SetInt32(
+      &original, original.GetDescriptor()->FindFieldByName("legacy"), 5);
+
+  all_deprecated_msgs::msg::AllFieldsDeprecated ros;
+  all_deprecated_msgs::proto_converters::ToRos(original, &ros);
+  ros2::test::protobuf::AllFieldsDeprecated recovered;
+  all_deprecated_msgs::proto_converters::ToProto(ros, &recovered);
+
+  EXPECT_EQ(recovered.ByteSizeLong(), 0u);
+}
+
+// ---------------------------------------------------------------------------
+// DeprecatedMessage converter tests (deprecated messages are converted like
+// any other message)
+// ---------------------------------------------------------------------------
+
+TEST(TestDeprecatedMessageConverter,
+     GivenProtoHolder_WhenToRos_ExpectDeprecatedMessagesConverted) {
+  ros2::test::protobuf::DeprecatedMessageHolder proto;
+  proto.mutable_message()->set_value(1);
+  proto.add_messages()->set_value(2);
+  proto.add_messages()->set_value(3);
+
+  deprecated_message_msgs::msg::DeprecatedMessageHolder ros;
+  deprecated_message_msgs::proto_converters::ToRos(proto, &ros);
+
+  EXPECT_EQ(ros.message.value, 1);
+  ASSERT_EQ(ros.messages.size(), 2u);
+  EXPECT_EQ(ros.messages[0].value, 2);
+  EXPECT_EQ(ros.messages[1].value, 3);
+}
+
+TEST(TestDeprecatedMessageConverter,
+     GivenProtoHolder_WhenRoundTrip_ExpectSameProto) {
+  ros2::test::protobuf::DeprecatedMessageHolder original;
+  original.mutable_message()->set_value(4);
+  original.add_messages()->set_value(5);
+
+  deprecated_message_msgs::msg::DeprecatedMessageHolder ros;
+  deprecated_message_msgs::proto_converters::ToRos(original, &ros);
+  ros2::test::protobuf::DeprecatedMessageHolder recovered;
+  deprecated_message_msgs::proto_converters::ToProto(ros, &recovered);
+
+  EXPECT_EQ(original.SerializeAsString(), recovered.SerializeAsString());
 }
 
 }  // namespace

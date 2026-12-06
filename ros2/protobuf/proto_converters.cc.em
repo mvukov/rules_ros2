@@ -54,7 +54,8 @@ int32_t @(enum.to_ros_fn)(int value) {
 @[end if]@
 @[for msg in messages]@
 
-void ToRos(const @(msg.proto_type)& proto, @(msg.ros_type)* ros) {
+@# Parameters of a message without fields are unnamed: they are unused.
+void ToRos(const @(msg.proto_type)&@(' proto' if msg.fields else ''), @(msg.ros_type)*@(' ros' if msg.fields else '')) {
 @[  for f in msg.fields]@
 @[    if f.kind == 'enum' and f.repeated]@
   for (const int v : proto.@(f.name)()) {
@@ -80,7 +81,7 @@ void ToRos(const @(msg.proto_type)& proto, @(msg.ros_type)* ros) {
 @[  end for]@
 }
 
-void ToProto(const @(msg.ros_type)& ros, @(msg.proto_type)* proto) {
+void ToProto(const @(msg.ros_type)&@(' ros' if msg.fields else ''), @(msg.proto_type)*@(' proto' if msg.fields else '')) {
 @[  for f in msg.fields]@
 @[    if f.kind == 'enum' and f.repeated]@
   for (const int32_t v : ros.@(f.name)) {

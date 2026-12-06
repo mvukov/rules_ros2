@@ -140,7 +140,10 @@ file is either accepted or rejected by both.
 - **`repeated bytes`** is not supported (`bytes` already maps to `uint8[]`;
   `repeated bytes` would require `uint8[][]`, which is not a valid ROS 2 type).
 - **Deprecated fields.** Fields marked `deprecated = true` are silently skipped
-  and do not appear in the generated `.msg` file.
+  and do not appear in the generated `.msg` file. If all fields are deprecated,
+  the generated `.msg` file has no fields, which ROS 2 supports.
+- **Deprecated messages.** Messages marked `option deprecated = true;` are
+  converted like any other message, and can be used as field types.
 - **Deprecated enum values.** Enum values marked `deprecated = true` get no
   ROS constant. The converters translate enum values by name, and map
   deprecated values (and any value without a counterpart on the other side) to
