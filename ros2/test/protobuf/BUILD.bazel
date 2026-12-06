@@ -1,9 +1,8 @@
 """Tests for proto -> ROS2 interface conversion."""
 
 load("@com_google_protobuf//bazel:proto_library.bzl", "proto_library")
-load("@rules_python//python:defs.bzl", "py_test")
-load("@rules_ros2_pip_deps//:requirements.bzl", "requirement")
 load("//ros2:cc_defs.bzl", "ros2_cpp_test")
+load("//ros2:py_defs.bzl", "pytest_test")
 load("//ros2/protobuf:defs.bzl", "cpp_proto_ros2_converter_library", "cpp_proto_ros2_interface_library", "proto_ros2_interface_library")
 
 proto_library(
@@ -151,14 +150,9 @@ proto_library(
     srcs = ["deprecated_map.proto"],
 )
 
-py_test(
+pytest_test(
     name = "proto_to_ros2_msg_tests",
-    size = "small",
     srcs = ["tests.py"],
-    args = [
-        "-o",
-        "python_classes=*Tests",
-    ],
     data = [
         ":deprecated_field_proto",
         ":deprecated_map_proto",
@@ -179,10 +173,8 @@ py_test(
         ":with_service_proto",
         ":wrong_message_name_proto",
     ],
-    main = "tests.py",
     deps = [
         "//ros2/protobuf:proto_to_ros2_converter",
         "//ros2/protobuf:proto_to_ros2_msg",
-        requirement("pytest"),
     ],
 )

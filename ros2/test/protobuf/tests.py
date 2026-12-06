@@ -12,8 +12,6 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 """Tests for proto_to_ros2_msg.py and proto_to_ros2_converter.py."""
-import sys
-
 import pytest
 
 from ros2.protobuf import proto_to_ros2
@@ -40,7 +38,7 @@ def _load(target: str, proto_file: str):
     return fp
 
 
-class ConvertFieldsTests:
+class TestConvertFields:
     """Tests that the converter correctly maps proto field types to ROS 2 types.
     """
 
@@ -154,7 +152,7 @@ class ConvertFieldsTests:
         assert 'old_items' not in content
 
 
-class RejectInvalidProtoTests:
+class TestRejectInvalidProto:
     """Tests that the converter rejects each documented constraint violation."""
 
     def _assert_error(self, fp, proto_file, msg_type_map, fragment, tmp_path):
@@ -220,7 +218,7 @@ class RejectInvalidProtoTests:
                            tmp_path)
 
 
-class ConverterSkipsDeprecatedTests:
+class TestConverterSkipsDeprecated:
     """Tests that the C++ converter generator skips deprecated fields."""
 
     def _field_lines(self, target, proto_file):
@@ -237,7 +235,3 @@ class ConverterSkipsDeprecatedTests:
         assert any('active' in line for line in all_lines)
         assert any('keep_me' in line for line in all_lines)
         assert not any('legacy' in line for line in all_lines)
-
-
-if __name__ == '__main__':
-    sys.exit(pytest.main([__file__, '-v', *sys.argv[1:]]))

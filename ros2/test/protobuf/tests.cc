@@ -19,7 +19,7 @@
 
 namespace {
 
-TEST(DummyOneTest, EnumConstants) {
+TEST(TestDummyOne, EnumConstants) {
   using DummyOne = ros2_test_protobuf_point_proto_ros_msgs::msg::DummyOne;
   EXPECT_EQ(DummyOne::COLOR_UNKNOWN, 0);
   EXPECT_EQ(DummyOne::COLOR_RED, 1);
