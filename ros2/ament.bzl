@@ -37,59 +37,30 @@ _PACKAGE_XML_TEMPLATE = """\
 </package>
 """
 
-_RESOURCE_INDEX_PATH = "share/ament_index/resource_index"
+_SHARE_PATH = "share"
+_RESOURCE_INDEX_PATH = paths.join(_SHARE_PATH, "ament_index", "resource_index")
 _PACKAGES_PATH = paths.join(_RESOURCE_INDEX_PATH, "packages")
 _PACKAGE_XML = "package.xml"
 
-def _write_package_marker(ctx, prefix_path, package_name, content = ""):
-    """Writes a marker file for the package in the ament index.
+def _write_package_marker(ctx, prefix_path, package_name):
+    """Writes an (empty) marker file for the package in the ament index.
 
-    The packages resource type should be shallow and contain marker files (not directories)
-    named after each package. The marker file can be empty or contain optional content.
-
-    See: https://github.com/ament/ament_cmake/blob/jazzy/ament_cmake_core/doc/resource_index.md
-
-    Args:
-        ctx: The rule context.
-        prefix_path: The prefix path for the ament setup.
-        package_name: The name of the package.
-        content: Optional content for the marker file. Defaults to empty string.
-
-    Returns:
-        The marker file object.
+    See https://github.com/ament/ament_cmake/blob/rolling/ament_cmake_core/doc/resource_index.md
     """
-    marker_file = ctx.actions.declare_file(
-        paths.join(prefix_path, _PACKAGES_PATH, package_name),
-    )
-    ctx.actions.write(marker_file, content)
-    return marker_file
+    marker = ctx.actions.declare_file(paths.join(prefix_path, _PACKAGES_PATH, package_name))
+    ctx.actions.write(marker, "")
+    return marker
 
 def _write_package_xml(ctx, prefix_path, package_name):
-    """Writes a package.xml file for the package.
-
-    Creates the package.xml file at share/<package_name>/package.xml
-
-    Args:
-        ctx: The rule context.
-        prefix_path: The prefix path for the ament setup.
-        package_name: The name of the package.
-
-    Returns:
-        The package.xml file object.
-    """
     package_xml = ctx.actions.declare_file(
-        paths.join(prefix_path, "share", package_name, _PACKAGE_XML),
+        paths.join(prefix_path, _SHARE_PATH, package_name, _PACKAGE_XML),
     )
     ctx.actions.write(package_xml, _PACKAGE_XML_TEMPLATE.format(package_name = package_name))
     return package_xml
 
 def get_plugins_xml_path(plugin_package, plugin_target_name):
-    """Returns prefix-path relative plugins XML file.
-
-    Plugin XML files should be stored in the package's share directory,
-    not in the resource_index directory.
-    """
-    return paths.join("share", plugin_package, plugin_target_name + "_plugins.xml")
+    """Returns prefix-path relative plugins XML file."""
+    return paths.join(_SHARE_PATH, plugin_package, plugin_target_name + "_plugins.xml")
 
 def _write_plugin_manifest(ctx, prefix_path, base_package, plugin_package, plugin_target_name):
     manifest = ctx.actions.declare_file(
@@ -253,7 +224,7 @@ def _ros2_ament_setup_rule_impl(ctx):
                 continue
             subdir = src.extension
             src_file = ctx.actions.declare_file(
-                paths.join(prefix_path, "share", package_name, subdir, src.basename),
+                paths.join(prefix_path, _SHARE_PATH, package_name, subdir, src.basename),
             )
             ctx.actions.symlink(
                 output = src_file,
@@ -269,7 +240,7 @@ def _ros2_ament_setup_rule_impl(ctx):
             for idl in idl.idl_files:
                 subdir = idl.dirname.split("/")[-1]
                 src_file = ctx.actions.declare_file(
-                    paths.join(prefix_path, "share", package_name, subdir, idl.basename),
+                    paths.join(prefix_path, _SHARE_PATH, package_name, subdir, idl.basename),
                 )
                 ctx.actions.symlink(
                     output = src_file,
