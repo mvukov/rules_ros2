@@ -128,6 +128,15 @@ def active_fields(message):
     return [f for f in message.field if not f.options.deprecated]
 
 
+def active_enum_values(enum_type):
+    """Returns the enum values that are not marked deprecated.
+
+    Deprecated values get no ROS constant; the converters map them to the
+    enum's first (default) value, which validate_file() requires to be active.
+    """
+    return [v for v in enum_type.value if not v.options.deprecated]
+
+
 def _find_ros_package(path_to_ros_pkg, proto_path):
     for actual_path, ros_pkg in path_to_ros_pkg.items():
         if actual_path.endswith(proto_path):
@@ -207,8 +216,9 @@ def validate_file(file_proto, proto_source, proto_type_to_ros_pkg):
                 proto_source, f'message "{message.name}" defines a nested '
                 f'message type "{nested.name}", which is not supported.')
         map_entry_fq_names.add(f'{message_fq_name}.{nested.name}')
-    enum_fq_names = {
-        f'{message_fq_name}.{enum_type.name}' for enum_type in message.enum_type
+    enums = {
+        f'{message_fq_name}.{enum_type.name}': enum_type
+        for enum_type in message.enum_type
     }
 
     for field in active_fields(message):
@@ -231,11 +241,18 @@ def validate_file(file_proto, proto_source, proto_type_to_ros_pkg):
                     f'"{field.type_name}" with no dep_mapping entry. Add a '
                     '--dep_mapping for the proto file that defines it.')
         elif field.type == FieldDescriptorProto.TYPE_ENUM:
-            if field.type_name not in enum_fq_names:
+            enum_type = enums.get(field.type_name)
+            if enum_type is None:
                 _fail(
                     proto_source, f'enum "{field.type_name}" not found in the '
                     'current proto file. Cross-file enums are not yet '
                     'supported.')
+            default_value = enum_type.value[0]
+            if default_value.options.deprecated:
+                _fail(
+                    proto_source, f'enum "{enum_type.name}": the first '
+                    f'(default) value "{default_value.name}" must not be '
+                    'deprecated; deprecated values are converted to it.')
         elif field.type in UNSUPPORTED_TYPES:
             _fail(
                 proto_source, f'field "{name}" has unsupported type '

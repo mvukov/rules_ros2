@@ -141,3 +141,8 @@ file is either accepted or rejected by both.
   `repeated bytes` would require `uint8[][]`, which is not a valid ROS 2 type).
 - **Deprecated fields.** Fields marked `deprecated = true` are silently skipped
   and do not appear in the generated `.msg` file.
+- **Deprecated enum values.** Enum values marked `deprecated = true` get no
+  ROS constant. The converters translate enum values by name, and map
+  deprecated values (and any value without a counterpart on the other side) to
+  the enum's first (default) value. Hence the first value of an enum must not
+  be deprecated; that is a build error.

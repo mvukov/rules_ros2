@@ -1,0 +1,11 @@
+syntax = "proto3";
+
+package ros2.test.protobuf;
+
+message DeprecatedDefaultEnumValue {
+  enum Color {
+    COLOR_UNKNOWN = 0 [deprecated = true];
+    COLOR_RED = 1;
+  }
+  Color color = 1;
+}

@@ -64,14 +64,31 @@ _FIELD_KINDS = {
 }
 
 
+class _Enum(typing.NamedTuple):
+    """A proto enum as seen by proto_converters.cc.em.
+
+    The converters map values by name with a switch: deprecated values have no
+    ROS constant, so a plain cast would produce values unknown to ROS.
+    """
+    # C++ type of the proto enum, e.g. 'pkg::Msg::Kind'.
+    proto_type: str
+    # Names of the generated conversion functions.
+    to_ros_fn: str
+    to_proto_fn: str
+    # Non-deprecated value names, at most one per number (enum aliases).
+    values: list[str]
+    # Value that deprecated and unknown values are converted to.
+    default_value: str
+
+
 class _Field(typing.NamedTuple):
     """A message field as seen by proto_converters.cc.em."""
     name: str
     # One of 'enum', 'bytes', 'string', 'message' or 'scalar' (numbers, bool).
     kind: str
     repeated: bool
-    # C++ type of the proto enum; enum fields only.
-    enum_cpp_type: str | None = None
+    # The field's enum; enum fields only.
+    enum: _Enum | None = None
     # ROS package of the referenced message type; message fields only.
     ros_package: str | None = None
 
@@ -87,18 +104,45 @@ class _Message(typing.NamedTuple):
     ros_type: str
     proto_include: str
     ros_include: str
+    # Enums used by the fields, in order of first use.
+    enums: list[_Enum]
     fields: list[_Field]
 
 
-def _fields(message, proto_type_to_ros_pkg):
-    """Returns the template data of the non-deprecated fields of a message."""
+def _enum(message, proto_type, enum_type):
+    values = {}
+    for value in proto_to_ros2.active_enum_values(enum_type):
+        values.setdefault(value.number, value.name)
+    fn_prefix = f'{message.name}{enum_type.name}'
+    return _Enum(
+        proto_type=f'{proto_type}::{enum_type.name}',
+        to_ros_fn=f'{fn_prefix}ToRos',
+        to_proto_fn=f'{fn_prefix}ToProto',
+        values=list(values.values()),
+        default_value=enum_type.value[0].name,
+    )
+
+
+def _fields(message, proto_type, proto_type_to_ros_pkg):
+    """Returns the template data of the non-deprecated fields of a message.
+
+    Returns (enums, fields), where enums are the enums used by the fields.
+    """
+    enum_types = {
+        f'.{proto_type.replace("::", ".")}.{e.name}': e
+        for e in message.enum_type
+    }
+    enums = {}
     fields = []
     for field in proto_to_ros2.active_fields(message):
         kind = _FIELD_KINDS.get(field.type, 'scalar')
-        enum_cpp_type = None
+        enum = None
         ros_package = None
         if kind == 'enum':
-            enum_cpp_type = field.type_name.lstrip('.').replace('.', '::')
+            if field.type_name not in enums:
+                enums[field.type_name] = _enum(message, proto_type,
+                                               enum_types[field.type_name])
+            enum = enums[field.type_name]
         elif kind == 'message':
             ros_package = proto_type_to_ros_pkg[field.type_name]
         fields.append(
@@ -106,10 +150,10 @@ def _fields(message, proto_type_to_ros_pkg):
                 name=field.name,
                 kind=kind,
                 repeated=field.label == FieldDescriptorProto.LABEL_REPEATED,
-                enum_cpp_type=enum_cpp_type,
+                enum=enum,
                 ros_package=ros_package,
             ))
-    return fields
+    return list(enums.values()), fields
 
 
 # ---------------------------------------------------------------------------
@@ -130,15 +174,18 @@ def _convert(descriptor_set, proto_sources, ros_package_name,
 
         message = proto_to_ros2.validate_file(file_proto, proto_source,
                                               proto_type_to_ros_pkg)
+        proto_type = (f'{_proto_package_to_ns(file_proto.package)}'
+                      f'::{message.name}')
+        enums, fields = _fields(message, proto_type, proto_type_to_ros_pkg)
         messages.append(
             _Message(
-                proto_type=(f'{_proto_package_to_ns(file_proto.package)}'
-                            f'::{message.name}'),
+                proto_type=proto_type,
                 ros_type=f'{ros_package_name}::msg::{message.name}',
                 proto_include=file_proto.name[:-len('.proto')] + '.pb.h',
                 ros_include=(f'{ros_package_name}/msg/'
                              f'{_to_snake_case(message.name)}.hpp'),
-                fields=_fields(message, proto_type_to_ros_pkg),
+                enums=enums,
+                fields=fields,
             ))
 
     # Converters of other ROS packages called by the message fields.

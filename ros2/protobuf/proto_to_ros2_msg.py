@@ -20,6 +20,7 @@ see ros2/protobuf/README.md for the full list of constraints. Mapping:
 - Message-type fields map to cross-package ROS references (e.g. `pkg/Type`).
   The caller must supply --dep_mapping for each imported proto.
 - Enum fields map to int32, with the enum values emitted as named constants.
+  Deprecated enum values are skipped.
 - Repeated fields map to dynamic arrays (e.g. `int32[] values`).
 - Fields marked `deprecated = true` are skipped.
 """
@@ -110,6 +111,7 @@ def _convert(file_proto, output_path, proto_source, proto_type_to_ros_pkg):
         fields=fields,
         ros_field_type=functools.partial(
             _ros_field_type, proto_type_to_ros_pkg=proto_type_to_ros_pkg),
+        active_enum_values=proto_to_ros2.active_enum_values,
     )
 
 

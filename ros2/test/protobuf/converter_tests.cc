@@ -13,9 +13,13 @@
 // limitations under the License.
 #include "gtest/gtest.h"
 
+#include "ros2_test_protobuf_deprecated_enum_value_proto_ros_msgs/proto_converters.h"
 #include "ros2_test_protobuf_deprecated_field_proto_ros_msgs/proto_converters.h"
 #include "ros2_test_protobuf_point_proto_ros_msgs/proto_converters.h"
 #include "ros2_test_protobuf_transform_proto_ros_msgs/proto_converters.h"
+
+namespace enum_value_msgs =
+    ros2_test_protobuf_deprecated_enum_value_proto_ros_msgs;
 
 namespace {
 
@@ -258,6 +262,81 @@ TEST(TestDeprecatedFieldConverter, RoundTrip) {
       ros, &recovered);
 
   EXPECT_EQ(original.SerializeAsString(), recovered.SerializeAsString());
+}
+
+// ---------------------------------------------------------------------------
+// DeprecatedEnumValue converter tests (deprecated enum values have no ROS
+// constant and are converted to the default value)
+// ---------------------------------------------------------------------------
+
+using ProtoDeprecatedEnumValue = ros2::test::protobuf::DeprecatedEnumValue;
+using RosDeprecatedEnumValue = enum_value_msgs::msg::DeprecatedEnumValue;
+
+// COLOR_GREEN (2) is deprecated; build it from its number to avoid using the
+// [[deprecated]] constant.
+constexpr ProtoDeprecatedEnumValue::Color kProtoColorGreen{2};
+
+TEST(TestDeprecatedEnumValueConverter,
+     GivenActiveValues_WhenToRos_ExpectSameRosConstants) {
+  ProtoDeprecatedEnumValue proto;
+  proto.set_color(ProtoDeprecatedEnumValue::COLOR_BLUE);
+  proto.add_palette(ProtoDeprecatedEnumValue::COLOR_RED);
+  proto.add_palette(ProtoDeprecatedEnumValue::COLOR_BLUE);
+
+  RosDeprecatedEnumValue ros;
+  enum_value_msgs::proto_converters::ToRos(proto, &ros);
+
+  EXPECT_EQ(ros.color, RosDeprecatedEnumValue::COLOR_BLUE);
+  EXPECT_EQ(ros.palette,
+            (std::vector<int32_t>{RosDeprecatedEnumValue::COLOR_RED,
+                                  RosDeprecatedEnumValue::COLOR_BLUE}));
+}
+
+TEST(TestDeprecatedEnumValueConverter,
+     GivenDeprecatedValues_WhenToRos_ExpectDefaultRosConstant) {
+  ProtoDeprecatedEnumValue proto;
+  proto.set_color(kProtoColorGreen);
+  proto.add_palette(ProtoDeprecatedEnumValue::COLOR_RED);
+  proto.add_palette(kProtoColorGreen);
+
+  RosDeprecatedEnumValue ros;
+  enum_value_msgs::proto_converters::ToRos(proto, &ros);
+
+  EXPECT_EQ(ros.color, RosDeprecatedEnumValue::COLOR_UNKNOWN);
+  EXPECT_EQ(ros.palette,
+            (std::vector<int32_t>{RosDeprecatedEnumValue::COLOR_RED,
+                                  RosDeprecatedEnumValue::COLOR_UNKNOWN}));
+}
+
+TEST(TestDeprecatedEnumValueConverter,
+     GivenActiveValues_WhenToProto_ExpectSameProtoValues) {
+  RosDeprecatedEnumValue ros;
+  ros.color = RosDeprecatedEnumValue::COLOR_RED;
+  ros.palette = {RosDeprecatedEnumValue::COLOR_BLUE,
+                 RosDeprecatedEnumValue::COLOR_UNKNOWN};
+
+  ProtoDeprecatedEnumValue proto;
+  enum_value_msgs::proto_converters::ToProto(ros, &proto);
+
+  EXPECT_EQ(proto.color(), ProtoDeprecatedEnumValue::COLOR_RED);
+  ASSERT_EQ(proto.palette_size(), 2);
+  EXPECT_EQ(proto.palette(0), ProtoDeprecatedEnumValue::COLOR_BLUE);
+  EXPECT_EQ(proto.palette(1), ProtoDeprecatedEnumValue::COLOR_UNKNOWN);
+}
+
+TEST(TestDeprecatedEnumValueConverter,
+     GivenValuesWithoutRosConstant_WhenToProto_ExpectDefaultProtoValue) {
+  RosDeprecatedEnumValue ros;
+  ros.color = 2;  // Value of the deprecated COLOR_GREEN.
+  ros.palette = {42, RosDeprecatedEnumValue::COLOR_RED};
+
+  ProtoDeprecatedEnumValue proto;
+  enum_value_msgs::proto_converters::ToProto(ros, &proto);
+
+  EXPECT_EQ(proto.color(), ProtoDeprecatedEnumValue::COLOR_UNKNOWN);
+  ASSERT_EQ(proto.palette_size(), 2);
+  EXPECT_EQ(proto.palette(0), ProtoDeprecatedEnumValue::COLOR_UNKNOWN);
+  EXPECT_EQ(proto.palette(1), ProtoDeprecatedEnumValue::COLOR_RED);
 }
 
 }  // namespace

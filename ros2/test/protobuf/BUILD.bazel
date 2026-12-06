@@ -53,6 +53,7 @@ ros2_cpp_test(
     srcs = ["converter_tests.cc"],
     deps = [
         ":cpp_proto_ros2_converters",
+        ":deprecated_enum_value_converters",
         ":deprecated_field_converters",
         "@googletest//:gtest_main",
     ],
@@ -146,6 +147,21 @@ cpp_proto_ros2_converter_library(
 )
 
 proto_library(
+    name = "deprecated_enum_value_proto",
+    srcs = ["deprecated_enum_value.proto"],
+)
+
+cpp_proto_ros2_converter_library(
+    name = "deprecated_enum_value_converters",
+    deps = [":deprecated_enum_value_proto"],
+)
+
+proto_library(
+    name = "deprecated_default_enum_value_proto",
+    srcs = ["deprecated_default_enum_value.proto"],
+)
+
+proto_library(
     name = "deprecated_map_proto",
     srcs = ["deprecated_map.proto"],
 )
@@ -159,6 +175,8 @@ pytest_test(
     name = "proto_to_ros2_msg_tests",
     srcs = ["tests.py"],
     data = [
+        ":deprecated_default_enum_value_proto",
+        ":deprecated_enum_value_proto",
         ":deprecated_field_proto",
         ":deprecated_map_proto",
         ":file_enum_proto",

@@ -5,11 +5,12 @@
 @#   enums: EnumDescriptorProtos used by the fields, in order of first use.
 @#   fields: Non-deprecated FieldDescriptorProtos of the message.
 @#   ros_field_type: Function mapping a field to its ROS .msg type.
+@#   active_enum_values: Function returning the non-deprecated enum values.
 # Generated from proto source: @(proto_source)
 
 @[for enum in enums]@
 # @(enum.name) constants
-@[  for value in enum.value]@
+@[  for value in active_enum_values(enum)]@
 int32 @(value.name)=@(value.number)
 @[  end for]@
 
