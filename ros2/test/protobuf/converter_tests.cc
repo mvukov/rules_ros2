@@ -27,7 +27,7 @@ namespace {
 // Point converter tests
 // ---------------------------------------------------------------------------
 
-TEST(TestPointConverter, ToRos) {
+TEST(TestPointConverter, GivenProtoPoint_WhenToRos_ExpectSameFieldValues) {
   ros2::test::protobuf::Point proto;
   proto.set_x(1.0);
   proto.set_y(2.0);
@@ -52,7 +52,7 @@ TEST(TestPointConverter, ToRos) {
   EXPECT_FLOAT_EQ(ros.values[1], 2.5f);
 }
 
-TEST(TestPointConverter, ToProto) {
+TEST(TestPointConverter, GivenRosPoint_WhenToProto_ExpectSameFieldValues) {
   ros2_test_protobuf_point_proto_ros_msgs::msg::Point ros;
   ros.x = 4.0;
   ros.y = 5.0;
@@ -78,7 +78,7 @@ TEST(TestPointConverter, ToProto) {
   EXPECT_FLOAT_EQ(proto.values(2), 5.0f);
 }
 
-TEST(TestPointConverter, RoundTrip) {
+TEST(TestPointConverter, GivenProtoPoint_WhenRoundTrip_ExpectSameProto) {
   ros2::test::protobuf::Point original;
   original.set_x(10.0);
   original.set_y(20.0);
@@ -103,7 +103,8 @@ TEST(TestPointConverter, RoundTrip) {
 // Transform converter tests
 // ---------------------------------------------------------------------------
 
-TEST(TestTransformConverter, ToRos) {
+TEST(TestTransformConverter,
+     GivenProtoTransform_WhenToRos_ExpectPointConverted) {
   ros2::test::protobuf::Transform proto;
   proto.mutable_point()->set_x(7.0);
   proto.mutable_point()->set_y(8.0);
@@ -124,7 +125,8 @@ TEST(TestTransformConverter, ToRos) {
   EXPECT_EQ(ros.point.valid, true);
 }
 
-TEST(TestTransformConverter, RoundTrip) {
+TEST(TestTransformConverter,
+     GivenProtoTransform_WhenRoundTrip_ExpectSameProto) {
   ros2::test::protobuf::Transform original;
   original.mutable_point()->set_x(1.1);
   original.mutable_point()->set_y(2.2);
@@ -148,7 +150,8 @@ TEST(TestTransformConverter, RoundTrip) {
 // DummyOne converter tests (exercises enum field conversion)
 // ---------------------------------------------------------------------------
 
-TEST(TestDummyOneConverter, ToRos) {
+TEST(TestDummyOneConverter,
+     GivenProtoEnumValue_WhenToRos_ExpectSameRosConstant) {
   ros2::test::protobuf::DummyOne proto;
   proto.set_color(ros2::test::protobuf::DummyOne::COLOR_RED);
 
@@ -159,7 +162,8 @@ TEST(TestDummyOneConverter, ToRos) {
             ros2_test_protobuf_point_proto_ros_msgs::msg::DummyOne::COLOR_RED);
 }
 
-TEST(TestDummyOneConverter, ToProto) {
+TEST(TestDummyOneConverter,
+     GivenRosEnumConstant_WhenToProto_ExpectSameProtoValue) {
   ros2_test_protobuf_point_proto_ros_msgs::msg::DummyOne ros;
   ros.color =
       ros2_test_protobuf_point_proto_ros_msgs::msg::DummyOne::COLOR_GREEN;
@@ -171,7 +175,7 @@ TEST(TestDummyOneConverter, ToProto) {
   EXPECT_EQ(proto.color(), ros2::test::protobuf::DummyOne::COLOR_GREEN);
 }
 
-TEST(TestDummyOneConverter, RoundTrip) {
+TEST(TestDummyOneConverter, GivenProtoDummyOne_WhenRoundTrip_ExpectSameProto) {
   ros2::test::protobuf::DummyOne original;
   original.set_color(ros2::test::protobuf::DummyOne::COLOR_BLUE);
 
@@ -189,7 +193,8 @@ TEST(TestDummyOneConverter, RoundTrip) {
 // Event converter tests (exercises Timestamp and Duration conversion)
 // ---------------------------------------------------------------------------
 
-TEST(TestEventConverter, ToRos) {
+TEST(TestEventConverter,
+     GivenProtoTimestampAndDuration_WhenToRos_ExpectSameSecondsAndNanos) {
   ros2::test::protobuf::Event proto;
   proto.mutable_stamp()->set_seconds(1234567890);
   proto.mutable_stamp()->set_nanos(500000000);
@@ -207,7 +212,8 @@ TEST(TestEventConverter, ToRos) {
   EXPECT_EQ(ros.duration.nanos, 250000000);
 }
 
-TEST(TestEventConverter, ToProto) {
+TEST(TestEventConverter,
+     GivenRosTimeAndDuration_WhenToProto_ExpectSameSecondsAndNanos) {
   ros2_test_protobuf_point_proto_ros_msgs::msg::Event ros;
   ros.stamp.seconds = 987654321;
   ros.stamp.nanos = 123456789;
@@ -226,7 +232,7 @@ TEST(TestEventConverter, ToProto) {
   EXPECT_EQ(proto.duration().nanos(), 0);
 }
 
-TEST(TestEventConverter, RoundTrip) {
+TEST(TestEventConverter, GivenProtoEvent_WhenRoundTrip_ExpectSameProto) {
   ros2::test::protobuf::Event original;
   original.mutable_stamp()->set_seconds(1000000000);
   original.mutable_stamp()->set_nanos(999999999);
@@ -248,7 +254,8 @@ TEST(TestEventConverter, RoundTrip) {
 // DeprecatedField converter tests (verifies deprecated fields are excluded)
 // ---------------------------------------------------------------------------
 
-TEST(TestDeprecatedFieldConverter, RoundTrip) {
+TEST(TestDeprecatedFieldConverter,
+     GivenProtoWithDeprecatedFieldUnset_WhenRoundTrip_ExpectSameProto) {
   ros2::test::protobuf::DeprecatedField original;
   original.set_active("round");
   original.set_keep_me(true);

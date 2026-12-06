@@ -359,20 +359,24 @@ class TestConvertFields:
                                    proto_type_to_ros_pkg)
         return out.read_text()
 
-    def test_scalar_types(self, tmp_path):
+    def test_given_scalar_fields_when_converted_expect_primitive_types(
+            self, tmp_path):
         assert self._convert(tmp_path, 'scalars_proto', 'scalars.proto',
                              {}) == _SCALARS_MSG
 
-    def test_repeated_fields(self, tmp_path):
+    def test_given_repeated_fields_when_converted_expect_dynamic_arrays(
+            self, tmp_path):
         assert self._convert(tmp_path, 'repeated_fields_proto',
                              'repeated_fields.proto',
                              _POINT_TYPE_TO_ROS_PKG) == _REPEATED_FIELDS_MSG
 
-    def test_message_dep_field(self, tmp_path):
+    def test_given_dep_message_field_when_converted_expect_dep_package_type(
+            self, tmp_path):
         assert self._convert(tmp_path, 'transform_proto', 'transform.proto',
                              _POINT_TYPE_TO_ROS_PKG) == _TRANSFORM_MSG
 
-    def test_sibling_proto_same_target(self, tmp_path):
+    def test_given_sibling_message_field_when_converted_expect_own_package_type(
+            self, tmp_path):
         """SiblingRef references SiblingBase; both in the same proto_library."""
         proto_type_to_ros_pkg = proto_to_ros2.build_proto_type_to_ros_pkg(
             main_proto_set=proto_to_ros2.load_descriptor_set(
@@ -384,21 +388,24 @@ class TestConvertFields:
         assert self._convert(tmp_path, 'sibling_proto', 'sibling_ref.proto',
                              proto_type_to_ros_pkg) == _SIBLING_REF_MSG
 
-    def test_message_level_enum(self, tmp_path):
+    def test_given_message_enum_when_converted_expect_constants(self, tmp_path):
         assert self._convert(tmp_path, 'msg_enum_proto', 'msg_enum.proto',
                              {}) == _MSG_ENUM_MSG
 
-    def test_deprecated_field_is_skipped(self, tmp_path):
+    def test_given_deprecated_field_when_converted_expect_field_skipped(
+            self, tmp_path):
         assert self._convert(tmp_path, 'deprecated_field_proto',
                              'deprecated_field.proto',
                              {}) == _DEPRECATED_FIELD_MSG
 
-    def test_deprecated_enum_value_is_skipped(self, tmp_path):
+    def test_given_deprecated_enum_value_when_converted_expect_constant_skipped(
+            self, tmp_path):
         assert self._convert(tmp_path, 'deprecated_enum_value_proto',
                              'deprecated_enum_value.proto',
                              {}) == _DEPRECATED_ENUM_VALUE_MSG
 
-    def test_deprecated_unsupported_type_is_skipped(self, tmp_path):
+    def test_given_deprecated_map_field_when_converted_expect_field_skipped(
+            self, tmp_path):
         """Deprecated fields are skipped before constraint validation."""
         assert self._convert(tmp_path, 'deprecated_map_proto',
                              'deprecated_map.proto', {}) == _DEPRECATED_MAP_MSG
@@ -415,63 +422,65 @@ class TestRejectInvalidProto:
                                        proto_type_to_ros_pkg)
         assert fragment in str(exc.value.code)
 
-    def test_rejects_missing_package(self, tmp_path):
+    def test_given_no_package_when_converted_expect_error(self, tmp_path):
         fp = _load('no_package_proto', 'no_package.proto')
         self._assert_error(fp, 'no_package.proto', {},
                            'a package declaration is required', tmp_path)
 
-    def test_rejects_zero_messages(self, tmp_path):
+    def test_given_no_message_when_converted_expect_error(self, tmp_path):
         fp = _load('no_message_proto', 'no_message.proto')
         self._assert_error(fp, 'no_message.proto', {},
                            'expected exactly 1 message definition, got 0',
                            tmp_path)
 
-    def test_rejects_multiple_messages(self, tmp_path):
+    def test_given_two_messages_when_converted_expect_error(self, tmp_path):
         fp = _load('two_messages_proto', 'two_messages.proto')
         self._assert_error(fp, 'two_messages.proto', {},
                            'expected exactly 1 message definition, got 2',
                            tmp_path)
 
-    def test_rejects_service_definition(self, tmp_path):
+    def test_given_service_when_converted_expect_error(self, tmp_path):
         fp = _load('with_service_proto', 'with_service.proto')
         self._assert_error(fp, 'with_service.proto', {},
                            'services are not supported', tmp_path)
 
-    def test_rejects_wrong_message_name(self, tmp_path):
+    def test_given_wrong_message_name_when_converted_expect_error(
+            self, tmp_path):
         fp = _load('wrong_message_name_proto', 'wrong_message_name.proto')
         self._assert_error(fp, 'wrong_message_name.proto', {},
                            'message must be named "WrongMessageName"', tmp_path)
 
-    def test_rejects_nested_message_type(self, tmp_path):
+    def test_given_nested_message_when_converted_expect_error(self, tmp_path):
         fp = _load('nested_message_proto', 'nested_message.proto')
         self._assert_error(fp, 'nested_message.proto', {},
                            'nested message type', tmp_path)
 
-    def test_rejects_oneof_field(self, tmp_path):
+    def test_given_oneof_field_when_converted_expect_error(self, tmp_path):
         fp = _load('oneof_field_proto', 'oneof_field.proto')
         self._assert_error(fp, 'oneof_field.proto', {}, 'oneof', tmp_path)
 
-    def test_rejects_map_field(self, tmp_path):
+    def test_given_map_field_when_converted_expect_error(self, tmp_path):
         fp = _load('map_field_proto', 'map_field.proto')
         self._assert_error(fp, 'map_field.proto', {}, 'map field', tmp_path)
 
-    def test_rejects_repeated_bytes(self, tmp_path):
+    def test_given_repeated_bytes_when_converted_expect_error(self, tmp_path):
         fp = _load('repeated_bytes_proto', 'repeated_bytes.proto')
         self._assert_error(fp, 'repeated_bytes.proto', {}, 'repeated bytes',
                            tmp_path)
 
-    def test_rejects_cross_file_enum(self, tmp_path):
+    def test_given_cross_file_enum_when_converted_expect_error(self, tmp_path):
         fp = _load('foreign_enum_proto', 'foreign_enum_usage.proto')
         self._assert_error(fp, 'foreign_enum_usage.proto', {},
                            'not found in the current proto file', tmp_path)
 
-    def test_rejects_file_level_enum(self, tmp_path):
+    def test_given_file_level_enum_when_converted_expect_error(self, tmp_path):
         fp = _load('file_enum_proto', 'file_enum.proto')
         self._assert_error(fp, 'file_enum.proto', {},
                            'file-level enum definitions are not supported',
                            tmp_path)
 
-    def test_rejects_deprecated_default_enum_value(self, tmp_path):
+    def test_given_deprecated_default_enum_value_when_converted_expect_error(
+            self, tmp_path):
         fp = _load('deprecated_default_enum_value_proto',
                    'deprecated_default_enum_value.proto')
         self._assert_error(
@@ -479,7 +488,8 @@ class TestRejectInvalidProto:
             'the first (default) value "COLOR_UNKNOWN" must not be deprecated',
             tmp_path)
 
-    def test_rejects_missing_dep_mapping(self, tmp_path):
+    def test_given_missing_dep_mapping_when_converted_expect_error(
+            self, tmp_path):
         fp = _load('transform_proto', 'transform.proto')
         self._assert_error(fp, 'transform.proto', {}, 'no dep_mapping entry',
                            tmp_path)
@@ -501,26 +511,30 @@ class TestConverterRendering:
         )
         return header.read_text(), source.read_text()
 
-    def test_scalars(self, tmp_path):
+    def test_given_scalar_fields_when_rendered_expect_assignments(
+            self, tmp_path):
         header, source = self._render(tmp_path, 'scalars_proto',
                                       'scalars.proto', {})
         assert header == _SCALARS_H
         assert source == _SCALARS_CC
 
-    def test_repeated_fields(self, tmp_path):
+    def test_given_repeated_fields_when_rendered_expect_element_copies(
+            self, tmp_path):
         header, source = self._render(tmp_path, 'repeated_fields_proto',
                                       'repeated_fields.proto',
                                       _POINT_TYPE_TO_ROS_PKG)
         assert header == _REPEATED_FIELDS_H
         assert source == _REPEATED_FIELDS_CC
 
-    def test_deprecated_field_is_skipped(self, tmp_path):
+    def test_given_deprecated_field_when_rendered_expect_field_skipped(
+            self, tmp_path):
         header, source = self._render(tmp_path, 'deprecated_field_proto',
                                       'deprecated_field.proto', {})
         assert header == _DEPRECATED_FIELD_H
         assert source == _DEPRECATED_FIELD_CC
 
-    def test_deprecated_enum_value_is_mapped_to_default(self, tmp_path):
+    def test_given_deprecated_enum_value_when_rendered_expect_default_used(
+            self, tmp_path):
         header, source = self._render(tmp_path, 'deprecated_enum_value_proto',
                                       'deprecated_enum_value.proto', {})
         assert header == _DEPRECATED_ENUM_VALUE_H
@@ -530,7 +544,7 @@ class TestConverterRendering:
 class TestConverterValidation:
     """Tests that the C++ converter generator runs the shared validation."""
 
-    def test_rejects_oneof_field(self, tmp_path):
+    def test_given_oneof_field_when_rendered_expect_error(self, tmp_path):
         with pytest.raises(SystemExit) as exc:
             proto_to_ros2_converter._convert(
                 descriptor_set=proto_to_ros2.load_descriptor_set(
