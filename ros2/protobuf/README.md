@@ -108,20 +108,71 @@ namespace that users actually write in their `.proto` files.
 
 ## Type mapping
 
-| Proto type                    | ROS 2 type                     |
-| ----------------------------- | ------------------------------ |
-| `double`                      | `float64`                      |
-| `float`                       | `float32`                      |
-| `int32`, `sint32`, `sfixed32` | `int32`                        |
-| `int64`, `sint64`, `sfixed64` | `int64`                        |
-| `uint32`, `fixed32`           | `uint32`                       |
-| `uint64`, `fixed64`           | `uint64`                       |
-| `bool`                        | `bool`                         |
-| `string`                      | `string`                       |
-| `bytes`                       | `uint8[]`                      |
-| `enum`                        | `int32` (with named constants) |
-| `message`                     | `<ros_package>/MsgName`        |
-| `repeated T`                  | `T[]`                          |
+| Proto type                     | ROS 2 type                                     |
+| ------------------------------ | ---------------------------------------------- |
+| `double`                       | `float64`                                      |
+| `float`                        | `float32`                                      |
+| `int32`, `sint32`, `sfixed32`  | `int32`                                        |
+| `int64`, `sint64`, `sfixed64`  | `int64`                                        |
+| `uint32`, `fixed32`            | `uint32`                                       |
+| `uint64`, `fixed64`            | `uint64`                                       |
+| `bool`                         | `bool`                                         |
+| `string`                       | `string`                                       |
+| `bytes`                        | `uint8[]`                                      |
+| `enum`                         | `int32` (with named constants)                 |
+| `message`                      | `<ros_package>/MsgName`                        |
+| `repeated T`                   | `T[]`                                          |
+| `repeated T` with `array_size` | `T[N]` (see [Sized arrays](#sized-arrays))     |
+| `bytes` with `array_size`      | `uint8[N]` (see [Sized arrays](#sized-arrays)) |
+
+## Sized arrays
+
+Repeated fields and `bytes` fields map to dynamic arrays (`T[]`) by default.
+The `(ros2.msg.array_size) = N` field option maps them to fixed-size arrays
+(`T[N]`) instead, which need no heap allocation in the ROS 2 message types.
+Import the option and depend on its `proto_library`:
+
+```protobuf
+import "ros2/protobuf/ros2_field_options.proto";
+
+message Pose {
+  bytes hash = 1 [(ros2.msg.array_size) = 32];
+  repeated float coords = 2 [(ros2.msg.array_size) = 3];
+}
+```
+
+```python
+proto_library(
+    name = "pose_proto",
+    srcs = ["pose.proto"],
+    deps = ["@com_github_mvukov_rules_ros2//ros2/protobuf:ros2_field_options_proto"],
+)
+```
+
+The option is valid on singular `bytes` fields and on repeated fields of any
+type. A sized array is a container with a capacity of `N` elements, of which
+the first `<name>_actual_size` are valid. Each sized field becomes three
+entries in the `.msg` file: a constant with the capacity, the fixed-size array
+and the number of valid elements. For the example above:
+
+```
+uint32 HASH_MAX_SIZE=32
+uint8[32] hash
+uint32 hash_actual_size
+uint32 COORDS_MAX_SIZE=3
+float32[3] coords
+uint32 coords_actual_size
+```
+
+The converters:
+
+- `ToRos` copies at most `N` elements and sets `<name>_actual_size` to their
+  number. Elements past `N` are dropped. The elements past
+  `<name>_actual_size` are reset to their default value, as ROS serializes all
+  `N` elements.
+- `ToProto` copies the first `<name>_actual_size` elements, clamped to `N`.
+
+The option uses field number 50000 of `google.protobuf.FieldOptions`.
 
 ## Limitations and constraints
 
@@ -146,6 +197,10 @@ file is either accepted or rejected by both.
 - **Deprecated fields.** Fields marked `deprecated = true` are silently skipped
   and do not appear in the generated `.msg` file. If all fields are deprecated,
   the generated `.msg` file has no fields, which ROS 2 supports.
+- **Sized arrays.** `(ros2.msg.array_size)` is only valid on singular `bytes`
+  fields and repeated fields. The generated `<name>_actual_size` field and
+  `<NAME>_MAX_SIZE` constant must not clash with a field or an enum constant
+  of the message. The option is ignored on deprecated fields.
 - **Deprecated messages.** Messages marked `option deprecated = true;` are
   converted like any other message, and can be used as field types.
 - **Deprecated enum values.** Enum values marked `deprecated = true` get no

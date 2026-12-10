@@ -196,6 +196,9 @@ IdlAdapterAspectInfo = provider("TBD", fields = [
 def _idl_adapter_aspect_impl(target, ctx):
     package_name = target[Ros2InterfaceInfo].ros_package_name
     srcs = target[Ros2InterfaceInfo].info.srcs
+    if not srcs:
+        # E.g. a proto_library that only defines options: nothing to generate.
+        return [IdlAdapterAspectInfo(idl_files = [], idl_tuples = [])]
     idl_files, idl_tuples = _run_adapter(ctx, package_name, srcs)
 
     return [
@@ -229,6 +232,15 @@ TypeDescriptionAspectInfo = provider("TBD", fields = [
 def _type_description_aspect_impl(target, ctx):
     package_name = target[Ros2InterfaceInfo].ros_package_name
     srcs = target[Ros2InterfaceInfo].info.srcs
+    if not srcs:
+        # E.g. a proto_library that only defines options: nothing to generate.
+        return [
+            TypeDescriptionAspectInfo(
+                type_description_files = depset(),
+                type_description_tuples = [],
+                include_path_tuples = depset(),
+            ),
+        ]
     adapter = target[IdlAdapterAspectInfo]
 
     generator = ctx.executable._generator
@@ -539,6 +551,9 @@ def _compile_cc_generated_code(
 def _c_generator_aspect_impl(target, ctx):
     package_name = target[Ros2InterfaceInfo].ros_package_name
     srcs = target[Ros2InterfaceInfo].info.srcs
+    if not srcs:
+        # E.g. a proto_library that only defines options: nothing to generate.
+        return [CGeneratorAspectInfo(cc_info = CcInfo())]
     adapter = target[IdlAdapterAspectInfo]
 
     interface_outputs, cc_include_dir = run_generator(
@@ -716,6 +731,14 @@ _TYPESUPPORT_INTROSPECION_GENERATOR_CPP_OUTPUT_MAPPING = [
 def _cpp_generator_aspect_impl(target, ctx):
     package_name = target[Ros2InterfaceInfo].ros_package_name
     srcs = target[Ros2InterfaceInfo].info.srcs
+    if not srcs:
+        # E.g. a proto_library that only defines options: nothing to generate.
+        return [
+            CppGeneratorAspectInfo(
+                cc_info = CcInfo(),
+                compilation_outputs = cc_common.create_compilation_outputs(),
+            ),
+        ]
     adapter = target[IdlAdapterAspectInfo]
 
     interface_outputs, cc_include_dir = run_generator(

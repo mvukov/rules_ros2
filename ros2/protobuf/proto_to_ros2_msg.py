@@ -22,6 +22,9 @@ see ros2/protobuf/README.md for the full list of constraints. Mapping:
 - Enum fields map to int32, with the enum values emitted as named constants.
   Deprecated enum values are skipped.
 - Repeated fields map to dynamic arrays (e.g. `int32[] values`).
+- Repeated and `bytes` fields with a `(ros2.msg.array_size) = N` option map to
+  sized containers: a `<NAME>_MAX_SIZE=N` constant, a fixed-size array
+  (e.g. `int32[N] values`) and a `uint32 <name>_actual_size` field.
 - Fields marked `deprecated = true` are skipped.
 """
 import argparse
@@ -63,15 +66,16 @@ _PROTO_TO_ROS_TYPE = {
         'bool',
     FieldDescriptorProto.TYPE_STRING:
         'string',
-    # Already an array; repeated bytes is rejected by validate_file().
+    # An array; repeated bytes is rejected by validate_file().
     FieldDescriptorProto.TYPE_BYTES:
-        'uint8[]',
+        'uint8',
 }
 
 
 def _ros_field_type(field, proto_type_to_ros_pkg):
     """Returns the ROS .msg type for a validated proto field."""
-    is_repeated = field.label == FieldDescriptorProto.LABEL_REPEATED
+    is_array = (field.label == FieldDescriptorProto.LABEL_REPEATED or
+                field.type == FieldDescriptorProto.TYPE_BYTES)
     if field.type == FieldDescriptorProto.TYPE_MESSAGE:
         ros_pkg = proto_type_to_ros_pkg[field.type_name]
         msg_name = field.type_name.rsplit('.', 1)[-1]
@@ -80,9 +84,10 @@ def _ros_field_type(field, proto_type_to_ros_pkg):
         ros_type = 'int32'
     else:
         ros_type = _PROTO_TO_ROS_TYPE[field.type]
-        if field.type == FieldDescriptorProto.TYPE_BYTES:
-            return ros_type
-    return ros_type + '[]' if is_repeated else ros_type
+    if not is_array:
+        return ros_type
+    size = proto_to_ros2.array_size(field)
+    return f'{ros_type}[{size}]' if size else f'{ros_type}[]'
 
 
 def _used_enums(file_proto, message, fields):
@@ -112,6 +117,7 @@ def _convert(file_proto, output_path, proto_source, proto_type_to_ros_pkg):
         ros_field_type=functools.partial(
             _ros_field_type, proto_type_to_ros_pkg=proto_type_to_ros_pkg),
         active_enum_values=proto_to_ros2.active_enum_values,
+        array_size=proto_to_ros2.array_size,
     )
 
 

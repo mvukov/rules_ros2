@@ -1,0 +1,14 @@
+syntax = "proto3";
+
+package ros2.test.protobuf;
+
+import "ros2/protobuf/ros2_field_options.proto";
+
+message SizedConstantClash {
+  enum Limit {
+    LIMIT_NONE = 0;
+    VALUES_MAX_SIZE = 1;
+  }
+  Limit limit = 1;
+  repeated int32 values = 2 [(ros2.msg.array_size) = 3];
+}

@@ -43,6 +43,20 @@ load("@rules_cc//cc:toolchain_utils.bzl", "find_cpp_toolchain")
 
 CppProtoConverterAspectInfo = provider("TBD", fields = ["cc_info"])
 
+# proto_library targets that only provide options (and their deps). They are
+# reached by the aspects through proto deps, but produce no ROS 2 package: their
+# Ros2InterfaceInfo has no sources, and they get no converters.
+_OPTION_PROTO_LIBRARIES = [
+    Label("//ros2/protobuf:ros2_field_options_proto"),
+    # The label of the target behind the @com_google_protobuf//:descriptor_proto
+    # alias, as seen by the aspects.
+    Label("@com_google_protobuf//src/google/protobuf:descriptor_proto"),
+]
+
+def _message_deps(deps):
+    """Returns the deps that generate ROS 2 messages (not option-only protos)."""
+    return [dep for dep in deps if dep[Ros2InterfaceInfo].info.srcs]
+
 def _get_ros_package_name(proto_info, label_name):
     """Derives the ROS package name from a ProtoInfo and the target label name.
 
@@ -66,7 +80,7 @@ def _collect_dep_proto_args(deps):
     """Returns (dep_extra_args, dep_descriptor_sets) for proto deps."""
     dep_extra_args = []
     dep_descriptor_sets = []
-    for dep in deps:
+    for dep in _message_deps(deps):
         dep_descriptor_set = dep[ProtoInfo].direct_descriptor_set
         dep_descriptor_sets.append(dep_descriptor_set)
         dep_extra_args += ["--dep_descriptor_set", dep_descriptor_set.path]
@@ -84,6 +98,15 @@ def _proto_to_ros2_msg_aspect_impl(target, ctx):
     msg_files = []
 
     ros_package_name = _get_ros_package_name(proto_info, target.label.name)
+
+    if target.label in _OPTION_PROTO_LIBRARIES:
+        return [
+            Ros2InterfaceInfo(
+                info = struct(srcs = []),
+                deps = depset(),
+                ros_package_name = ros_package_name,
+            ),
+        ]
 
     dep_extra_args, dep_descriptor_sets = _collect_dep_proto_args(ctx.rule.attr.deps)
 
@@ -116,10 +139,13 @@ def _proto_to_ros2_msg_aspect_impl(target, ctx):
         Ros2InterfaceInfo(
             info = struct(srcs = msg_files),
             deps = depset(
-                direct = [dep[Ros2InterfaceInfo].info for dep in ctx.rule.attr.deps],
+                direct = [
+                    dep[Ros2InterfaceInfo].info
+                    for dep in _message_deps(ctx.rule.attr.deps)
+                ],
                 transitive = [
                     dep[Ros2InterfaceInfo].deps
-                    for dep in ctx.rule.attr.deps
+                    for dep in _message_deps(ctx.rule.attr.deps)
                 ],
             ),
             ros_package_name = ros_package_name,
@@ -191,6 +217,10 @@ whose name matches the PascalCase form of the filename stem.
 )
 
 def _cpp_proto_ros2_converter_aspect_impl(target, ctx):
+    if not target[Ros2InterfaceInfo].info.srcs:
+        # An option-only proto: no messages to convert.
+        return [CppProtoConverterAspectInfo(cc_info = CcInfo())]
+
     proto_info = target[ProtoInfo]
 
     ros_package_name = target[Ros2InterfaceInfo].ros_package_name
@@ -199,7 +229,7 @@ def _cpp_proto_ros2_converter_aspect_impl(target, ctx):
     dep_extra_args, dep_descriptor_sets = _collect_dep_proto_args(ctx.rule.attr.deps)
     dep_converter_cc_infos = [
         dep[CppProtoConverterAspectInfo].cc_info
-        for dep in ctx.rule.attr.deps
+        for dep in _message_deps(ctx.rule.attr.deps)
         if CppProtoConverterAspectInfo in dep
     ]
 

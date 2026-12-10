@@ -1,9 +1,17 @@
+load("@com_google_protobuf//bazel:proto_library.bzl", "proto_library")
 load("@rules_python//python:defs.bzl", "py_binary", "py_library")
 load("@rules_ros2_pip_deps//:requirements.bzl", "requirement")
 
 exports_files([
     "defs.bzl",
 ])
+
+proto_library(
+    name = "ros2_field_options_proto",
+    srcs = ["ros2_field_options.proto"],
+    visibility = ["//visibility:public"],
+    deps = ["@com_google_protobuf//:descriptor_proto"],
+)
 
 py_library(
     name = "proto_to_ros2",

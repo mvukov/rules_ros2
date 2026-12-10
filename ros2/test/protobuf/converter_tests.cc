@@ -11,6 +11,8 @@
 // WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 // See the License for the specific language governing permissions and
 // limitations under the License.
+#include <array>
+#include <cstddef>
 #include <string>
 #include <vector>
 
@@ -23,6 +25,9 @@
 #include "ros2_test_protobuf_point_proto_ros_msgs/proto_converters.h"
 #include "ros2_test_protobuf_repeated_fields_proto_ros_msgs/proto_converters.h"
 #include "ros2_test_protobuf_scalars_proto_ros_msgs/proto_converters.h"
+#include "ros2_test_protobuf_sized_array_proto_ros_msgs/proto_converters.h"
+#include "ros2_test_protobuf_sized_bytes_proto_ros_msgs/proto_converters.h"
+#include "ros2_test_protobuf_sized_enum_proto_ros_msgs/proto_converters.h"
 #include "ros2_test_protobuf_transform_proto_ros_msgs/proto_converters.h"
 
 namespace all_deprecated_msgs =
@@ -33,6 +38,9 @@ namespace deprecated_message_msgs =
     ros2_test_protobuf_deprecated_message_proto_ros_msgs;
 namespace repeated_msgs = ros2_test_protobuf_repeated_fields_proto_ros_msgs;
 namespace scalars_msgs = ros2_test_protobuf_scalars_proto_ros_msgs;
+namespace sized_array_msgs = ros2_test_protobuf_sized_array_proto_ros_msgs;
+namespace sized_bytes_msgs = ros2_test_protobuf_sized_bytes_proto_ros_msgs;
+namespace sized_enum_msgs = ros2_test_protobuf_sized_enum_proto_ros_msgs;
 
 namespace {
 
@@ -612,6 +620,309 @@ TEST(TestDeprecatedMessageConverter,
   deprecated_message_msgs::proto_converters::ToProto(ros, &recovered);
 
   EXPECT_EQ(original.SerializeAsString(), recovered.SerializeAsString());
+}
+
+// ---------------------------------------------------------------------------
+// SizedBytes converter tests (bytes as a sized container: uint8[32] hash)
+// ---------------------------------------------------------------------------
+
+using ProtoSizedBytes = ros2::test::protobuf::SizedBytes;
+using RosSizedBytes = sized_bytes_msgs::msg::SizedBytes;
+
+TEST(TestSizedBytesConverter,
+     GivenFewerElementsThanCapacity_WhenToRos_ExpectActualSizeAndDefaultTail) {
+  ProtoSizedBytes proto;
+  proto.set_hash(std::string("\x01\x00\xff", 3));
+
+  RosSizedBytes ros;
+  ros.hash.fill(0xaa);
+  sized_bytes_msgs::proto_converters::ToRos(proto, &ros);
+
+  ASSERT_EQ(ros.hash_actual_size, 3u);
+  EXPECT_EQ(ros.hash[0], 0x01);
+  EXPECT_EQ(ros.hash[1], 0x00);
+  EXPECT_EQ(ros.hash[2], 0xff);
+  for (std::size_t i = 3; i < ros.hash.size(); ++i) {
+    EXPECT_EQ(ros.hash[i], 0) << "at index " << i;
+  }
+}
+
+TEST(TestSizedBytesConverter,
+     GivenMoreElementsThanCapacity_WhenToRos_ExpectClampedToCapacity) {
+  ProtoSizedBytes proto;
+  proto.set_hash(std::string(RosSizedBytes::HASH_MAX_SIZE + 5, '\x07'));
+
+  RosSizedBytes ros;
+  sized_bytes_msgs::proto_converters::ToRos(proto, &ros);
+
+  EXPECT_EQ(ros.hash_actual_size, RosSizedBytes::HASH_MAX_SIZE);
+  for (const uint8_t b : ros.hash) {
+    EXPECT_EQ(b, 0x07);
+  }
+}
+
+TEST(TestSizedBytesConverter,
+     GivenActualSizeAboveCapacity_WhenToProto_ExpectClampedToCapacity) {
+  RosSizedBytes ros;
+  ros.hash.fill(0x09);
+  ros.hash_actual_size = RosSizedBytes::HASH_MAX_SIZE + 1;
+
+  ProtoSizedBytes proto;
+  sized_bytes_msgs::proto_converters::ToProto(ros, &proto);
+
+  EXPECT_EQ(proto.hash(), std::string(RosSizedBytes::HASH_MAX_SIZE, '\x09'));
+}
+
+TEST(TestSizedBytesConverter, GivenProto_WhenRoundTrip_ExpectSameProto) {
+  ProtoSizedBytes original;
+  original.set_hash(std::string("\x10\x20\x30", 3));
+  original.set_raw(std::string("\x00\x01", 2));
+
+  RosSizedBytes ros;
+  sized_bytes_msgs::proto_converters::ToRos(original, &ros);
+  ProtoSizedBytes recovered;
+  sized_bytes_msgs::proto_converters::ToProto(ros, &recovered);
+
+  EXPECT_EQ(original.SerializeAsString(), recovered.SerializeAsString());
+}
+
+TEST(TestSizedBytesConverter,
+     GivenReusedOutputs_WhenConvertedAgain_ExpectSameAsFreshOutputs) {
+  ProtoSizedBytes first_proto;
+  first_proto.set_hash(std::string(RosSizedBytes::HASH_MAX_SIZE, '\x01'));
+  ProtoSizedBytes second_proto;
+  second_proto.set_hash("\x02");
+
+  RosSizedBytes reused_ros;
+  sized_bytes_msgs::proto_converters::ToRos(first_proto, &reused_ros);
+  sized_bytes_msgs::proto_converters::ToRos(second_proto, &reused_ros);
+  RosSizedBytes fresh_ros;
+  sized_bytes_msgs::proto_converters::ToRos(second_proto, &fresh_ros);
+  EXPECT_EQ(reused_ros, fresh_ros);
+
+  ProtoSizedBytes reused_proto = first_proto;
+  sized_bytes_msgs::proto_converters::ToProto(fresh_ros, &reused_proto);
+  EXPECT_EQ(reused_proto.SerializeAsString(), second_proto.SerializeAsString());
+}
+
+// ---------------------------------------------------------------------------
+// SizedArray converter tests (repeated scalar, string and message fields as
+// sized containers)
+// ---------------------------------------------------------------------------
+
+using ProtoSizedArray = ros2::test::protobuf::SizedArray;
+using RosSizedArray = sized_array_msgs::msg::SizedArray;
+
+TEST(TestSizedArrayConverter,
+     GivenFewerElementsThanCapacity_WhenToRos_ExpectActualSizeAndDefaultTail) {
+  ProtoSizedArray proto;
+  proto.add_coords(1.5f);
+  proto.add_names("a");
+  proto.add_pts()->set_label("p");
+
+  RosSizedArray ros;
+  ros.coords.fill(9.0f);
+  ros.names.fill("stale");
+  ros.pts[1].label = "stale";
+  sized_array_msgs::proto_converters::ToRos(proto, &ros);
+
+  ASSERT_EQ(ros.coords_actual_size, 1u);
+  EXPECT_EQ(ros.coords, (std::array<float, 3>{1.5f, 0.0f, 0.0f}));
+  ASSERT_EQ(ros.names_actual_size, 1u);
+  EXPECT_EQ(ros.names, (std::array<std::string, 2>{"a", ""}));
+  ASSERT_EQ(ros.pts_actual_size, 1u);
+  EXPECT_EQ(ros.pts[0].label, "p");
+  for (std::size_t i = 1; i < ros.pts.size(); ++i) {
+    EXPECT_EQ(ros.pts[i], RosSizedArray::_pts_type::value_type{})
+        << "at index " << i;
+  }
+}
+
+TEST(TestSizedArrayConverter,
+     GivenMoreElementsThanCapacity_WhenToRos_ExpectClampedToCapacity) {
+  ProtoSizedArray proto;
+  for (int i = 0; i < 5; ++i) {
+    proto.add_coords(static_cast<float>(i));
+    proto.add_names(std::to_string(i));
+    proto.add_pts()->set_id(i);
+  }
+
+  RosSizedArray ros;
+  sized_array_msgs::proto_converters::ToRos(proto, &ros);
+
+  EXPECT_EQ(ros.coords_actual_size, RosSizedArray::COORDS_MAX_SIZE);
+  EXPECT_EQ(ros.coords, (std::array<float, 3>{0.0f, 1.0f, 2.0f}));
+  EXPECT_EQ(ros.names_actual_size, RosSizedArray::NAMES_MAX_SIZE);
+  EXPECT_EQ(ros.names, (std::array<std::string, 2>{"0", "1"}));
+  EXPECT_EQ(ros.pts_actual_size, RosSizedArray::PTS_MAX_SIZE);
+  for (std::size_t i = 0; i < ros.pts.size(); ++i) {
+    EXPECT_EQ(ros.pts[i].id, static_cast<int32_t>(i));
+  }
+}
+
+TEST(TestSizedArrayConverter,
+     GivenActualSizeAboveCapacity_WhenToProto_ExpectClampedToCapacity) {
+  RosSizedArray ros;
+  ros.coords = {1.0f, 2.0f, 3.0f};
+  ros.coords_actual_size = 100;
+  ros.names = {"x", "y"};
+  ros.names_actual_size = 100;
+  ros.pts_actual_size = 100;
+
+  ProtoSizedArray proto;
+  sized_array_msgs::proto_converters::ToProto(ros, &proto);
+
+  ASSERT_EQ(proto.coords_size(), 3);
+  EXPECT_FLOAT_EQ(proto.coords(2), 3.0f);
+  ASSERT_EQ(proto.names_size(), 2);
+  EXPECT_EQ(proto.names(1), "y");
+  EXPECT_EQ(proto.pts_size(), 4);
+}
+
+TEST(TestSizedArrayConverter, GivenProto_WhenRoundTrip_ExpectSameProto) {
+  ProtoSizedArray original;
+  original.add_coords(1.0f);
+  original.add_coords(2.0f);
+  original.add_dynamic(3.0f);
+  original.add_names("n");
+  original.add_pts()->set_x(4.0);
+
+  RosSizedArray ros;
+  sized_array_msgs::proto_converters::ToRos(original, &ros);
+  ProtoSizedArray recovered;
+  sized_array_msgs::proto_converters::ToProto(ros, &recovered);
+
+  EXPECT_EQ(original.SerializeAsString(), recovered.SerializeAsString());
+}
+
+TEST(TestSizedArrayConverter,
+     GivenReusedOutputs_WhenConvertedAgain_ExpectSameAsFreshOutputs) {
+  ProtoSizedArray first_proto;
+  for (int i = 0; i < 4; ++i) {
+    first_proto.add_coords(1.0f);
+    first_proto.add_names("first");
+    first_proto.add_pts()->set_label("first");
+  }
+  ProtoSizedArray second_proto;
+  second_proto.add_coords(2.0f);
+  second_proto.add_names("second");
+  second_proto.add_pts()->set_label("second");
+
+  RosSizedArray reused_ros;
+  sized_array_msgs::proto_converters::ToRos(first_proto, &reused_ros);
+  sized_array_msgs::proto_converters::ToRos(second_proto, &reused_ros);
+  RosSizedArray fresh_ros;
+  sized_array_msgs::proto_converters::ToRos(second_proto, &fresh_ros);
+  EXPECT_EQ(reused_ros, fresh_ros);
+
+  ProtoSizedArray reused_proto = first_proto;
+  sized_array_msgs::proto_converters::ToProto(fresh_ros, &reused_proto);
+  EXPECT_EQ(reused_proto.SerializeAsString(), second_proto.SerializeAsString());
+}
+
+// ---------------------------------------------------------------------------
+// SizedEnum converter tests (repeated enum as a sized container)
+// ---------------------------------------------------------------------------
+
+using ProtoSizedEnum = ros2::test::protobuf::SizedEnum;
+using RosSizedEnum = sized_enum_msgs::msg::SizedEnum;
+
+// KIND_B (2) is deprecated; build it from its number to avoid using the
+// [[deprecated]] constant.
+constexpr ProtoSizedEnum::Kind kProtoKindB{2};
+
+TEST(TestSizedEnumConverter,
+     GivenFewerElementsThanCapacity_WhenToRos_ExpectActualSizeAndDefaultTail) {
+  ProtoSizedEnum proto;
+  proto.add_kinds(ProtoSizedEnum::KIND_A);
+
+  RosSizedEnum ros;
+  ros.kinds.fill(RosSizedEnum::KIND_A);
+  sized_enum_msgs::proto_converters::ToRos(proto, &ros);
+
+  ASSERT_EQ(ros.kinds_actual_size, 1u);
+  EXPECT_EQ(ros.kinds, (std::array<int32_t, 4>{
+                           RosSizedEnum::KIND_A, RosSizedEnum::KIND_NONE,
+                           RosSizedEnum::KIND_NONE, RosSizedEnum::KIND_NONE}));
+}
+
+TEST(TestSizedEnumConverter,
+     GivenDeprecatedValue_WhenToRos_ExpectDefaultRosConstant) {
+  ProtoSizedEnum proto;
+  proto.add_kinds(kProtoKindB);
+  proto.add_kinds(ProtoSizedEnum::KIND_A);
+
+  RosSizedEnum ros;
+  sized_enum_msgs::proto_converters::ToRos(proto, &ros);
+
+  ASSERT_EQ(ros.kinds_actual_size, 2u);
+  EXPECT_EQ(ros.kinds[0], RosSizedEnum::KIND_NONE);
+  EXPECT_EQ(ros.kinds[1], RosSizedEnum::KIND_A);
+}
+
+TEST(TestSizedEnumConverter,
+     GivenMoreElementsThanCapacity_WhenToRos_ExpectClampedToCapacity) {
+  ProtoSizedEnum proto;
+  for (int i = 0; i < 6; ++i) {
+    proto.add_kinds(ProtoSizedEnum::KIND_A);
+  }
+
+  RosSizedEnum ros;
+  sized_enum_msgs::proto_converters::ToRos(proto, &ros);
+
+  EXPECT_EQ(ros.kinds_actual_size, RosSizedEnum::KINDS_MAX_SIZE);
+  for (const int32_t kind : ros.kinds) {
+    EXPECT_EQ(kind, RosSizedEnum::KIND_A);
+  }
+}
+
+TEST(TestSizedEnumConverter,
+     GivenActualSizeAboveCapacity_WhenToProto_ExpectClampedToCapacity) {
+  RosSizedEnum ros;
+  ros.kinds.fill(RosSizedEnum::KIND_A);
+  ros.kinds_actual_size = 100;
+
+  ProtoSizedEnum proto;
+  sized_enum_msgs::proto_converters::ToProto(ros, &proto);
+
+  ASSERT_EQ(proto.kinds_size(), 4);
+  for (const int kind : proto.kinds()) {
+    EXPECT_EQ(kind, ProtoSizedEnum::KIND_A);
+  }
+}
+
+TEST(TestSizedEnumConverter, GivenProto_WhenRoundTrip_ExpectSameProto) {
+  ProtoSizedEnum original;
+  original.add_kinds(ProtoSizedEnum::KIND_A);
+  original.add_kinds(ProtoSizedEnum::KIND_NONE);
+
+  RosSizedEnum ros;
+  sized_enum_msgs::proto_converters::ToRos(original, &ros);
+  ProtoSizedEnum recovered;
+  sized_enum_msgs::proto_converters::ToProto(ros, &recovered);
+
+  EXPECT_EQ(original.SerializeAsString(), recovered.SerializeAsString());
+}
+
+TEST(TestSizedEnumConverter,
+     GivenReusedOutputs_WhenConvertedAgain_ExpectSameAsFreshOutputs) {
+  ProtoSizedEnum first_proto;
+  for (int i = 0; i < 4; ++i) {
+    first_proto.add_kinds(ProtoSizedEnum::KIND_A);
+  }
+  ProtoSizedEnum second_proto;
+  second_proto.add_kinds(ProtoSizedEnum::KIND_NONE);
+
+  RosSizedEnum reused_ros;
+  sized_enum_msgs::proto_converters::ToRos(first_proto, &reused_ros);
+  sized_enum_msgs::proto_converters::ToRos(second_proto, &reused_ros);
+  RosSizedEnum fresh_ros;
+  sized_enum_msgs::proto_converters::ToRos(second_proto, &fresh_ros);
+  EXPECT_EQ(reused_ros, fresh_ros);
+
+  ProtoSizedEnum reused_proto = first_proto;
+  sized_enum_msgs::proto_converters::ToProto(fresh_ros, &reused_proto);
+  EXPECT_EQ(reused_proto.SerializeAsString(), second_proto.SerializeAsString());
 }
 
 }  // namespace

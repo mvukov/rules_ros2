@@ -1,0 +1,13 @@
+syntax = "proto3";
+
+package ros2.test.protobuf;
+
+import "ros2/protobuf/ros2_field_options.proto";
+import "ros2/test/protobuf/point.proto";
+
+message SizedArray {
+  repeated float coords = 1 [(ros2.msg.array_size) = 3];
+  repeated float dynamic = 2;
+  repeated string names = 3 [(ros2.msg.array_size) = 2];
+  repeated Point pts = 4 [(ros2.msg.array_size) = 4];
+}

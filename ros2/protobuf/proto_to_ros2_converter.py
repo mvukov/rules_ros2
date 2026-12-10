@@ -91,6 +91,9 @@ class _Field(typing.NamedTuple):
     enum: _Enum | None = None
     # ROS package of the referenced message type; message fields only.
     ros_package: str | None = None
+    # The (ros2.msg.array_size) of the field, or 0 for a dynamic array. Sized
+    # fields are T[N] arrays with an `<name>_actual_size` field in ROS.
+    array_size: int = 0
 
     @property
     def converters_ns(self):
@@ -152,6 +155,7 @@ def _fields(message, proto_type, proto_type_to_ros_pkg):
                 repeated=field.label == FieldDescriptorProto.LABEL_REPEATED,
                 enum=enum,
                 ros_package=ros_package,
+                array_size=proto_to_ros2.array_size(field),
             ))
     return list(enums.values()), fields
 

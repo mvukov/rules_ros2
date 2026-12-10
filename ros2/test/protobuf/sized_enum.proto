@@ -1,0 +1,14 @@
+syntax = "proto3";
+
+package ros2.test.protobuf;
+
+import "ros2/protobuf/ros2_field_options.proto";
+
+message SizedEnum {
+  enum Kind {
+    KIND_NONE = 0;
+    KIND_A = 1;
+    KIND_B = 2 [deprecated = true];
+  }
+  repeated Kind kinds = 1 [(ros2.msg.array_size) = 4];
+}

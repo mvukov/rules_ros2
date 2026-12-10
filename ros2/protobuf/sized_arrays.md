@@ -425,6 +425,18 @@ Add a **Sized arrays** section:
 - **Bounded arrays:** ROS also has bounded dynamic arrays (`T[<=N]`), which
   map to a bounded vector in C++ and need no `_actual_size` field. They could
   be a second option (e.g. `(ros2.msg.max_size)`). Out of scope here.
+- **Extension field number:** `array_size` uses 50000, from the range reserved
+  for internal use within an organization. A number from the global extension
+  registry is needed before the option is published. When the number changes,
+  `ARRAY_SIZE_FIELD_NUMBER` in `proto_to_ros2.py` must change with it.
+- **Other option-only protos:** the aspects skip a fixed list of labels
+  (`//ros2/protobuf:ros2_field_options_proto` and
+  `@com_google_protobuf//src/google/protobuf:descriptor_proto`, the target
+  behind the `@com_google_protobuf//:descriptor_proto` alias). A user
+  `proto_library` that only defines its own options, or depends on another
+  proto without messages, still fails validation. A general rule (e.g. skip
+  protos without a top-level message, or an attribute listing skipped labels)
+  is deferred.
 
 ---
 

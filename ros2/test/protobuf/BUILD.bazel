@@ -59,6 +59,9 @@ ros2_cpp_test(
         ":deprecated_message_converters",
         ":repeated_fields_converters",
         ":scalars_converters",
+        ":sized_array_converters",
+        ":sized_bytes_converters",
+        ":sized_enum_converters",
         "@googletest//:gtest_main",
     ],
 )
@@ -208,6 +211,66 @@ proto_library(
     srcs = ["no_package.proto"],
 )
 
+proto_library(
+    name = "sized_bytes_proto",
+    srcs = ["sized_bytes.proto"],
+    deps = ["//ros2/protobuf:ros2_field_options_proto"],
+)
+
+cpp_proto_ros2_converter_library(
+    name = "sized_bytes_converters",
+    deps = [":sized_bytes_proto"],
+)
+
+proto_library(
+    name = "sized_array_proto",
+    srcs = ["sized_array.proto"],
+    deps = [
+        ":point_proto",
+        "//ros2/protobuf:ros2_field_options_proto",
+    ],
+)
+
+cpp_proto_ros2_converter_library(
+    name = "sized_array_converters",
+    deps = [":sized_array_proto"],
+)
+
+proto_library(
+    name = "sized_enum_proto",
+    srcs = ["sized_enum.proto"],
+    deps = ["//ros2/protobuf:ros2_field_options_proto"],
+)
+
+cpp_proto_ros2_converter_library(
+    name = "sized_enum_converters",
+    deps = [":sized_enum_proto"],
+)
+
+proto_library(
+    name = "sized_scalar_proto",
+    srcs = ["sized_scalar.proto"],
+    deps = ["//ros2/protobuf:ros2_field_options_proto"],
+)
+
+proto_library(
+    name = "sized_name_clash_proto",
+    srcs = ["sized_name_clash.proto"],
+    deps = ["//ros2/protobuf:ros2_field_options_proto"],
+)
+
+proto_library(
+    name = "sized_constant_clash_proto",
+    srcs = ["sized_constant_clash.proto"],
+    deps = ["//ros2/protobuf:ros2_field_options_proto"],
+)
+
+proto_library(
+    name = "sized_deprecated_proto",
+    srcs = ["sized_deprecated.proto"],
+    deps = ["//ros2/protobuf:ros2_field_options_proto"],
+)
+
 pytest_test(
     name = "proto_to_ros2_msg_tests",
     srcs = ["tests.py"],
@@ -231,6 +294,13 @@ pytest_test(
         ":repeated_fields_proto",
         ":scalars_proto",
         ":sibling_proto",
+        ":sized_array_proto",
+        ":sized_bytes_proto",
+        ":sized_constant_clash_proto",
+        ":sized_deprecated_proto",
+        ":sized_enum_proto",
+        ":sized_name_clash_proto",
+        ":sized_scalar_proto",
         ":transform_proto",
         ":two_messages_proto",
         ":with_service_proto",

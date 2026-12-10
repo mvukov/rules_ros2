@@ -25,6 +25,7 @@ import sys
 
 import em
 from google.protobuf import descriptor_pb2
+from google.protobuf import unknown_fields
 from google.protobuf.descriptor_pb2 import FieldDescriptorProto
 
 # Scalar proto field types (everything except message, enum and group).
@@ -137,6 +138,24 @@ def active_enum_values(enum_type):
     return [v for v in enum_type.value if not v.options.deprecated]
 
 
+# Field number of the (ros2.msg.array_size) FieldOptions extension, see
+# ros2_field_options.proto.
+ARRAY_SIZE_FIELD_NUMBER = 50000
+
+
+def array_size(field):
+    """Returns the (ros2.msg.array_size) of a field, or 0 if not set.
+
+    The generators don't link the extension, so it is an unknown field of the
+    field options. N > 0 makes the field a sized container: a T[N] array plus
+    an `<name>_actual_size` count and an `<NAME>_MAX_SIZE` constant.
+    """
+    for unknown_field in unknown_fields.UnknownFieldSet(field.options):
+        if unknown_field.field_number == ARRAY_SIZE_FIELD_NUMBER:
+            return unknown_field.data  # Varint: an int.
+    return 0
+
+
 def _find_ros_package(path_to_ros_pkg, proto_path):
     for actual_path, ros_pkg in path_to_ros_pkg.items():
         if actual_path.endswith(proto_path):
@@ -221,7 +240,10 @@ def validate_file(file_proto, proto_source, proto_type_to_ros_pkg):
         for enum_type in message.enum_type
     }
 
-    for field in active_fields(message):
+    fields = active_fields(message)
+    field_names = {f.name for f in fields}
+    used_enums = []
+    for field in fields:
         name = field.name
         is_repeated = field.label == FieldDescriptorProto.LABEL_REPEATED
 
@@ -247,6 +269,7 @@ def validate_file(file_proto, proto_source, proto_type_to_ros_pkg):
                     proto_source, f'enum "{field.type_name}" not found in the '
                     'current proto file. Cross-file enums are not yet '
                     'supported.')
+            used_enums.append(enum_type)
             default_value = enum_type.value[0]
             if default_value.options.deprecated:
                 _fail(
@@ -264,5 +287,28 @@ def validate_file(file_proto, proto_source, proto_type_to_ros_pkg):
             _fail(
                 proto_source, f'field "{name}" is "repeated bytes", which '
                 'would require uint8[][] — not supported in ROS 2 msg types.')
+
+        size = array_size(field)
+        if size:
+            is_bytes = field.type == FieldDescriptorProto.TYPE_BYTES
+            if not is_repeated and not is_bytes:
+                _fail(
+                    proto_source, f'field "{name}" has array_size={size} but '
+                    'is not a bytes field or a repeated field.')
+            if f'{name}_actual_size' in field_names:
+                _fail(
+                    proto_source, f'field "{name}" has an array_size, so its '
+                    f'"{name}_actual_size" field clashes with the field of '
+                    'the same name.')
+
+    # The .msg file has the constants of the enums used by the fields.
+    enum_constants = {v.name for e in used_enums for v in active_enum_values(e)}
+    for field in fields:
+        constant = f'{field.name.upper()}_MAX_SIZE'
+        if array_size(field) and constant in enum_constants:
+            _fail(
+                proto_source, f'field "{field.name}" has an array_size, so '
+                f'its "{constant}" constant clashes with the enum constant of '
+                'the same name.')
 
     return message
