@@ -63,6 +63,27 @@ cpp_proto_ros2_converter_library(
 )
 ```
 
+The header also specializes
+[`rclcpp::TypeAdapter`](https://github.com/ros2/rclcpp/blob/jazzy/rclcpp/include/rclcpp/type_adapter.hpp)
+for each proto/ROS message pair, and makes the ROS message the implicit type of
+the proto (`RCLCPP_USING_CUSTOM_TYPE_AS_ROS_MESSAGE_TYPE`). Publishers and
+subscriptions can therefore use the proto type directly; the messages are
+converted with `ToRos`/`ToProto` and go over the wire as the ROS message type:
+
+```cpp
+#include "src_foo_point_proto_ros_msgs/proto_converters.h"
+
+auto publisher = node->create_publisher<foo::Point>("points", 10);
+publisher->publish(point_proto);
+
+auto subscription = node->create_subscription<foo::Point>(
+    "points", 10, [](const foo::Point& point) { ... });
+```
+
+Subscribers that use the ROS message type receive the same messages. The
+converter libraries only depend on the header-only `@ros2_rclcpp//:type_adapter`
+library, not on the whole `rclcpp`.
+
 ## Naming conventions
 
 The message name must be the PascalCase form of the filename stem.

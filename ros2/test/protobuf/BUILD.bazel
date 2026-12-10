@@ -63,6 +63,17 @@ ros2_cpp_test(
     ],
 )
 
+ros2_cpp_test(
+    name = "type_adapter_tests",
+    size = "small",
+    srcs = ["type_adapter_tests.cc"],
+    deps = [
+        ":cpp_proto_ros2_converters",
+        "@googletest//:gtest",
+        "@ros2_rclcpp//:rclcpp",
+    ],
+)
+
 proto_library(
     name = "scalars_proto",
     srcs = ["scalars.proto"],

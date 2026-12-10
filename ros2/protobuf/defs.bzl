@@ -244,10 +244,12 @@ def _cpp_proto_ros2_converter_aspect_impl(target, ctx):
         unsupported_features = ctx.disabled_features,
     )
 
+    type_adapter_cc_info = ctx.attr._rclcpp_type_adapter[CcInfo]
     compilation_contexts = (
         [
             target[CcInfo].compilation_context,
             target[CppGeneratorAspectInfo].cc_info.compilation_context,
+            type_adapter_cc_info.compilation_context,
         ] +
         [ci.compilation_context for ci in dep_converter_cc_infos]
     )
@@ -266,6 +268,7 @@ def _cpp_proto_ros2_converter_aspect_impl(target, ctx):
         [
             target[CcInfo].linking_context,
             target[CppGeneratorAspectInfo].cc_info.linking_context,
+            type_adapter_cc_info.linking_context,
         ] +
         [ci.linking_context for ci in dep_converter_cc_infos]
     )
@@ -298,6 +301,11 @@ cpp_proto_ros2_converter_aspect = aspect(
         ),
         "_cc_toolchain": attr.label(
             default = Label("@bazel_tools//tools/cpp:current_cc_toolchain"),
+        ),
+        # The converter headers specialize rclcpp::TypeAdapter.
+        "_rclcpp_type_adapter": attr.label(
+            default = Label("@ros2_rclcpp//:type_adapter"),
+            providers = [CcInfo],
         ),
     },
     required_providers = [ProtoInfo],
