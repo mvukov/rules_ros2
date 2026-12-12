@@ -34,6 +34,7 @@ load(
     "cc_generator_impl",
     "cpp_generator_aspect",
     "idl_adapter_aspect",
+    "to_snake_case",
     "type_description_aspect",
 )
 load("@com_google_protobuf//bazel/common:proto_info.bzl", "ProtoInfo")
@@ -62,6 +63,12 @@ def _get_ros_package_name(proto_info, label_name):
         prefix = ""
     return (prefix + "_" if prefix else "") + label_name + "_ros_msgs"
 
+def _ros_msg_name(src):
+    """Returns the ROS message name of a proto source: its PascalCase stem."""
+    if not src.basename.endswith(".proto"):
+        fail("Expected a .proto source file, got: {}".format(src.basename))
+    return "".join([w.capitalize() for w in src.basename[:-len(".proto")].split("_")])
+
 def _collect_dep_proto_args(deps):
     """Returns (dep_extra_args, dep_descriptor_sets) for proto deps."""
     dep_extra_args = []
@@ -88,11 +95,8 @@ def _proto_to_ros2_msg_aspect_impl(target, ctx):
     dep_extra_args, dep_descriptor_sets = _collect_dep_proto_args(ctx.rule.attr.deps)
 
     for src in proto_info.direct_sources:
-        if not src.basename.endswith(".proto"):
-            fail("Expected a .proto source file, got: {}".format(src.basename))
-        stem = "".join([w.capitalize() for w in src.basename[:-len(".proto")].split("_")])
         msg_file = ctx.actions.declare_file(
-            "{}/{}.msg".format(ros_package_name, stem),
+            "{}/{}.msg".format(ros_package_name, _ros_msg_name(src)),
         )
         msg_files.append(msg_file)
 
@@ -203,38 +207,52 @@ def _cpp_proto_ros2_converter_aspect_impl(target, ctx):
         if CppProtoConverterAspectInfo in dep
     ]
 
-    # Declare output files.
-    header = ctx.actions.declare_file(
-        "{}/proto_converters.h".format(ros_package_name),
-    )
-    source = ctx.actions.declare_file(
-        "{}/proto_converters.cc".format(ros_package_name),
-    )
+    # E.g. a proto_library that only re-exports deps: nothing to generate.
+    if not proto_info.direct_sources:
+        return [
+            CppProtoConverterAspectInfo(
+                cc_info = cc_common.merge_cc_infos(cc_infos = dep_converter_cc_infos),
+            ),
+        ]
 
-    proto_source_args = []
+    # One converter header/source pair per proto source (i.e. per message),
+    # next to the rosidl headers: <pkg>/msg/<ros_file_name>__protobuf.{h,cc}.
+    headers = []
+    sources = []
     for src in proto_info.direct_sources:
-        proto_source_args += ["--proto_source", src.short_path]
+        ros_file_name = to_snake_case(_ros_msg_name(src))
+        header = ctx.actions.declare_file(
+            "{}/msg/{}__protobuf.h".format(ros_package_name, ros_file_name),
+        )
+        source = ctx.actions.declare_file(
+            "{}/msg/{}__protobuf.cc".format(ros_package_name, ros_file_name),
+        )
+        headers.append(header)
+        sources.append(source)
 
-    ctx.actions.run(
-        executable = ctx.executable._proto_to_ros2_converter,
-        inputs = [proto_info.direct_descriptor_set] + dep_descriptor_sets,
-        outputs = [header, source],
-        arguments = [
-            "--descriptor_set",
-            proto_info.direct_descriptor_set.path,
-            "--ros_package_name",
-            ros_package_name,
-            "--output_header",
-            header.path,
-            "--output_source",
-            source.path,
-        ] + proto_source_args + dep_extra_args,
-        mnemonic = "ProtoToRos2Converter",
-        progress_message = "Generating proto/ROS 2 converters for %{label}",
-    )
+        ctx.actions.run(
+            executable = ctx.executable._proto_to_ros2_converter,
+            inputs = [proto_info.direct_descriptor_set] + dep_descriptor_sets,
+            outputs = [header, source],
+            arguments = [
+                "--descriptor_set",
+                proto_info.direct_descriptor_set.path,
+                "--ros_package_name",
+                ros_package_name,
+                "--proto_source",
+                src.short_path,
+                "--output_header",
+                header.path,
+                "--output_source",
+                source.path,
+            ] + dep_extra_args,
+            mnemonic = "ProtoToRos2Converter",
+            progress_message = "Generating proto/ROS 2 converters for %{label}",
+        )
 
-    # The include root is the parent directory of the ros_package_name folder.
-    cc_include_dir = "/".join(header.dirname.split("/")[:-1])
+    # The include root is the parent directory of the ros_package_name folder:
+    # two levels above <ros_package_name>/msg/.
+    cc_include_dir = "/".join(headers[0].dirname.split("/")[:-2])
 
     cc_toolchain = find_cpp_toolchain(ctx)
     feature_configuration = cc_common.configure_features(
@@ -259,8 +277,8 @@ def _cpp_proto_ros2_converter_aspect_impl(target, ctx):
         cc_toolchain = cc_toolchain,
         feature_configuration = feature_configuration,
         system_includes = [cc_include_dir],
-        srcs = [source],
-        public_hdrs = [header],
+        srcs = sources,
+        public_hdrs = headers,
         compilation_contexts = compilation_contexts,
     )
 

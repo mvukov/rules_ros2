@@ -29,8 +29,8 @@ py_binary(
     name = "proto_to_ros2_converter",
     srcs = ["proto_to_ros2_converter.py"],
     data = [
-        "proto_converters.cc.em",
-        "proto_converters.h.em",
+        "message__protobuf.cc.em",
+        "message__protobuf.h.em",
     ],
     visibility = ["//visibility:public"],
     deps = [

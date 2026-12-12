@@ -183,7 +183,7 @@ ordering problem.
 - Add `array_size: int = 0` to `_Field`, set from
   `proto_to_ros2.array_size(field)` in `_fields()`.
 
-`proto_converters.cc.em`:
+`message__protobuf.cc.em`:
 
 - If any field is sized, include `<algorithm>`, `<array>`, `<cstddef>` and
   `<cstdint>`, and add a helper to the anonymous namespace:
@@ -243,7 +243,7 @@ proto->mutable_coords()->Assign(ros.coords.begin(),
 const uint32_t pts_size = static_cast<uint32_t>(std::min(proto.pts_size(), 4));
 ros->pts_actual_size = pts_size;
 for (uint32_t i = 0; i < pts_size; ++i) {
-  <ns>::proto_converters::ToRos(proto.pts(i), &ros->pts[i]);
+  <ns>::msg::pb::ToRos(proto.pts(i), &ros->pts[i]);
 }
 ResetTail(&ros->pts, pts_size);
 
@@ -253,7 +253,7 @@ const uint32_t pts_size = std::min<uint32_t>(ros.pts_actual_size, 4);
 proto->clear_pts();
 proto->mutable_pts()->Reserve(static_cast<int>(pts_size));
 for (uint32_t i = 0; i < pts_size; ++i) {
-  <ns>::proto_converters::ToProto(ros.pts[i], proto->add_pts());
+  <ns>::msg::pb::ToProto(ros.pts[i], proto->add_pts());
 }
 ```
 

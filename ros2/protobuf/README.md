@@ -36,23 +36,20 @@ cpp_proto_ros2_interface_library(
 )
 ```
 
-Include path: `<ros_package_name>/msg/<MessageName>.hpp`
-(e.g. `src_foo_point_proto_ros_msgs/msg/Point.hpp` for `//src/foo:point_proto`).
+Include path: `<ros_package_name>/msg/<ros_file_name>.hpp`, where
+`<ros_file_name>` is the snake_case form of the message name (e.g.
+`src_foo_point_proto_ros_msgs/msg/point.hpp` for `point.proto` in
+`//src/foo:point_proto`).
 
 ### `cpp_proto_ros2_converter_library`
 
-Generates C++ libraries with bidirectional conversion functions between the
-proto C++ types and the corresponding ROS 2 message type. The generated functions live in
-namespace `<ros_package_name>::proto_converters`:
-
-```cpp
-void ToRos(const MyProtoType& proto, MyRosType* ros);
-void ToProto(const MyRosType& ros, MyProtoType* proto);
-```
-
-Both functions overwrite every field of the output message. Reusing an output
-message across calls (e.g. in a subscription callback) therefore avoids
-reallocating the buffers of strings, `bytes` and repeated fields.
+Lets ROS 2 nodes publish and subscribe to proto messages directly. For each
+proto message, the library generates a header that specializes
+[`rclcpp::TypeAdapter`](https://github.com/ros2/rclcpp/blob/jazzy/rclcpp/include/rclcpp/type_adapter.hpp)
+for the proto/ROS message pair, and makes the ROS message the implicit type of
+the proto (`RCLCPP_USING_CUSTOM_TYPE_AS_ROS_MESSAGE_TYPE`). Publishers and
+subscriptions can therefore use the proto type; the messages go over the wire
+as the ROS message type:
 
 ```python
 load("//ros2/protobuf:defs.bzl", "cpp_proto_ros2_converter_library")
@@ -63,15 +60,8 @@ cpp_proto_ros2_converter_library(
 )
 ```
 
-The header also specializes
-[`rclcpp::TypeAdapter`](https://github.com/ros2/rclcpp/blob/jazzy/rclcpp/include/rclcpp/type_adapter.hpp)
-for each proto/ROS message pair, and makes the ROS message the implicit type of
-the proto (`RCLCPP_USING_CUSTOM_TYPE_AS_ROS_MESSAGE_TYPE`). Publishers and
-subscriptions can therefore use the proto type directly; the messages are
-converted with `ToRos`/`ToProto` and go over the wire as the ROS message type:
-
 ```cpp
-#include "src_foo_point_proto_ros_msgs/proto_converters.h"
+#include "src_foo_point_proto_ros_msgs/msg/point__protobuf.h"
 
 auto publisher = node->create_publisher<foo::Point>("points", 10);
 publisher->publish(point_proto);
@@ -80,9 +70,29 @@ auto subscription = node->create_subscription<foo::Point>(
     "points", 10, [](const foo::Point& point) { ... });
 ```
 
-Subscribers that use the ROS message type receive the same messages. The
-converter libraries only depend on the header-only `@ros2_rclcpp//:type_adapter`
-library, not on the whole `rclcpp`.
+Subscribers that use the ROS message type receive the same messages.
+
+Each message's converters get their own header, next to the ROS message header
+`<ros_package_name>/msg/<ros_file_name>.hpp`:
+
+```
+<ros_package_name>/msg/<ros_file_name>__protobuf.h
+```
+
+E.g. `src_foo_point_proto_ros_msgs/msg/point__protobuf.h` for `point.proto` in
+`//src/foo:point_proto`.
+
+The type adapters convert the messages with two functions, which can also be
+called directly. They live in namespace `<ros_package_name>::msg::pb`:
+
+```cpp
+void ToRos(const MyProtoType& proto, MyRosType* ros);
+void ToProto(const MyRosType& ros, MyProtoType* proto);
+```
+
+Both functions overwrite every field of the output message. Reusing an output
+message across calls (e.g. in a subscription callback) therefore avoids
+reallocating the buffers of strings, `bytes` and repeated fields.
 
 ## Naming conventions
 
@@ -109,7 +119,7 @@ equals the Bazel package path, so the result is equivalent to:
 | Label                                    | `strip_import_prefix` | Generated ROS package                      |
 | ---------------------------------------- | --------------------- | ------------------------------------------ |
 | `//src/foo:perf_proto`                   | _(none)_              | `src_foo_perf_proto_ros_msgs`              |
-| `//src/bar:my_proto`                     | _(none)_              | `src_bar_my_proto_ros_msgs`                |
+| `//src/bar:perf_proto`                   | _(none)_              | `src_bar_perf_proto_ros_msgs`              |
 | `//:root_proto`                          | _(none)_              | `root_proto_ros_msgs`                      |
 | `@com_google_protobuf//:timestamp_proto` | `/src`                | `google_protobuf_timestamp_proto_ros_msgs` |
 

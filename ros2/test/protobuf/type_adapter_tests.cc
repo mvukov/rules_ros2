@@ -21,7 +21,7 @@
 #include "gtest/gtest.h"
 #include "rclcpp/rclcpp.hpp"
 
-#include "ros2_test_protobuf_transform_proto_ros_msgs/proto_converters.h"
+#include "ros2_test_protobuf_transform_proto_ros_msgs/msg/transform__protobuf.h"
 
 namespace transform_msgs = ros2_test_protobuf_transform_proto_ros_msgs;
 

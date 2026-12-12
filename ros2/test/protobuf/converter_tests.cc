@@ -16,14 +16,17 @@
 
 #include "gtest/gtest.h"
 
-#include "ros2_test_protobuf_all_fields_deprecated_proto_ros_msgs/proto_converters.h"
-#include "ros2_test_protobuf_deprecated_enum_value_proto_ros_msgs/proto_converters.h"
-#include "ros2_test_protobuf_deprecated_field_proto_ros_msgs/proto_converters.h"
-#include "ros2_test_protobuf_deprecated_message_proto_ros_msgs/proto_converters.h"
-#include "ros2_test_protobuf_point_proto_ros_msgs/proto_converters.h"
-#include "ros2_test_protobuf_repeated_fields_proto_ros_msgs/proto_converters.h"
-#include "ros2_test_protobuf_scalars_proto_ros_msgs/proto_converters.h"
-#include "ros2_test_protobuf_transform_proto_ros_msgs/proto_converters.h"
+#include "ros2_test_protobuf_all_fields_deprecated_proto_ros_msgs/msg/all_fields_deprecated__protobuf.h"
+#include "ros2_test_protobuf_deprecated_enum_value_proto_ros_msgs/msg/deprecated_enum_value__protobuf.h"
+#include "ros2_test_protobuf_deprecated_field_proto_ros_msgs/msg/deprecated_field__protobuf.h"
+#include "ros2_test_protobuf_deprecated_message_proto_ros_msgs/msg/deprecated_message_holder__protobuf.h"
+#include "ros2_test_protobuf_point_proto_ros_msgs/msg/dummy_one.hpp"
+#include "ros2_test_protobuf_point_proto_ros_msgs/msg/dummy_one__protobuf.h"
+#include "ros2_test_protobuf_point_proto_ros_msgs/msg/event__protobuf.h"
+#include "ros2_test_protobuf_point_proto_ros_msgs/msg/point__protobuf.h"
+#include "ros2_test_protobuf_repeated_fields_proto_ros_msgs/msg/repeated_fields__protobuf.h"
+#include "ros2_test_protobuf_scalars_proto_ros_msgs/msg/scalars__protobuf.h"
+#include "ros2_test_protobuf_transform_proto_ros_msgs/msg/transform__protobuf.h"
 
 namespace all_deprecated_msgs =
     ros2_test_protobuf_all_fields_deprecated_proto_ros_msgs;
@@ -52,7 +55,7 @@ TEST(TestPointConverter, GivenProtoPoint_WhenToRos_ExpectSameFieldValues) {
   proto.add_values(2.5f);
 
   ros2_test_protobuf_point_proto_ros_msgs::msg::Point ros;
-  ros2_test_protobuf_point_proto_ros_msgs::proto_converters::ToRos(proto, &ros);
+  ros2_test_protobuf_point_proto_ros_msgs::msg::pb::ToRos(proto, &ros);
 
   EXPECT_DOUBLE_EQ(ros.x, 1.0);
   EXPECT_DOUBLE_EQ(ros.y, 2.0);
@@ -76,8 +79,7 @@ TEST(TestPointConverter, GivenRosPoint_WhenToProto_ExpectSameFieldValues) {
   ros.values = {3.0f, 4.0f, 5.0f};
 
   ros2::test::protobuf::Point proto;
-  ros2_test_protobuf_point_proto_ros_msgs::proto_converters::ToProto(ros,
-                                                                     &proto);
+  ros2_test_protobuf_point_proto_ros_msgs::msg::pb::ToProto(ros, &proto);
 
   EXPECT_DOUBLE_EQ(proto.x(), 4.0);
   EXPECT_DOUBLE_EQ(proto.y(), 5.0);
@@ -103,11 +105,9 @@ TEST(TestPointConverter, GivenProtoPoint_WhenRoundTrip_ExpectSameProto) {
   original.add_values(0.2f);
 
   ros2_test_protobuf_point_proto_ros_msgs::msg::Point ros;
-  ros2_test_protobuf_point_proto_ros_msgs::proto_converters::ToRos(original,
-                                                                   &ros);
+  ros2_test_protobuf_point_proto_ros_msgs::msg::pb::ToRos(original, &ros);
   ros2::test::protobuf::Point recovered;
-  ros2_test_protobuf_point_proto_ros_msgs::proto_converters::ToProto(
-      ros, &recovered);
+  ros2_test_protobuf_point_proto_ros_msgs::msg::pb::ToProto(ros, &recovered);
 
   EXPECT_EQ(original.SerializeAsString(), recovered.SerializeAsString());
 }
@@ -127,8 +127,7 @@ TEST(TestTransformConverter,
   proto.mutable_point()->set_valid(true);
 
   ros2_test_protobuf_transform_proto_ros_msgs::msg::Transform ros;
-  ros2_test_protobuf_transform_proto_ros_msgs::proto_converters::ToRos(proto,
-                                                                       &ros);
+  ros2_test_protobuf_transform_proto_ros_msgs::msg::pb::ToRos(proto, &ros);
 
   EXPECT_DOUBLE_EQ(ros.point.x, 7.0);
   EXPECT_DOUBLE_EQ(ros.point.y, 8.0);
@@ -150,11 +149,10 @@ TEST(TestTransformConverter,
   original.mutable_point()->add_values(0.5f);
 
   ros2_test_protobuf_transform_proto_ros_msgs::msg::Transform ros;
-  ros2_test_protobuf_transform_proto_ros_msgs::proto_converters::ToRos(original,
-                                                                       &ros);
+  ros2_test_protobuf_transform_proto_ros_msgs::msg::pb::ToRos(original, &ros);
   ros2::test::protobuf::Transform recovered;
-  ros2_test_protobuf_transform_proto_ros_msgs::proto_converters::ToProto(
-      ros, &recovered);
+  ros2_test_protobuf_transform_proto_ros_msgs::msg::pb::ToProto(ros,
+                                                                &recovered);
 
   EXPECT_EQ(original.SerializeAsString(), recovered.SerializeAsString());
 }
@@ -163,13 +161,21 @@ TEST(TestTransformConverter,
 // DummyOne converter tests (exercises enum field conversion)
 // ---------------------------------------------------------------------------
 
+TEST(TestDummyOne, GivenProtoEnum_WhenMsgGenerated_ExpectSameConstantValues) {
+  using DummyOne = ros2_test_protobuf_point_proto_ros_msgs::msg::DummyOne;
+  EXPECT_EQ(DummyOne::COLOR_UNKNOWN, 0);
+  EXPECT_EQ(DummyOne::COLOR_RED, 1);
+  EXPECT_EQ(DummyOne::COLOR_GREEN, 2);
+  EXPECT_EQ(DummyOne::COLOR_BLUE, 3);
+}
+
 TEST(TestDummyOneConverter,
      GivenProtoEnumValue_WhenToRos_ExpectSameRosConstant) {
   ros2::test::protobuf::DummyOne proto;
   proto.set_color(ros2::test::protobuf::DummyOne::COLOR_RED);
 
   ros2_test_protobuf_point_proto_ros_msgs::msg::DummyOne ros;
-  ros2_test_protobuf_point_proto_ros_msgs::proto_converters::ToRos(proto, &ros);
+  ros2_test_protobuf_point_proto_ros_msgs::msg::pb::ToRos(proto, &ros);
 
   EXPECT_EQ(ros.color,
             ros2_test_protobuf_point_proto_ros_msgs::msg::DummyOne::COLOR_RED);
@@ -182,8 +188,7 @@ TEST(TestDummyOneConverter,
       ros2_test_protobuf_point_proto_ros_msgs::msg::DummyOne::COLOR_GREEN;
 
   ros2::test::protobuf::DummyOne proto;
-  ros2_test_protobuf_point_proto_ros_msgs::proto_converters::ToProto(ros,
-                                                                     &proto);
+  ros2_test_protobuf_point_proto_ros_msgs::msg::pb::ToProto(ros, &proto);
 
   EXPECT_EQ(proto.color(), ros2::test::protobuf::DummyOne::COLOR_GREEN);
 }
@@ -193,11 +198,9 @@ TEST(TestDummyOneConverter, GivenProtoDummyOne_WhenRoundTrip_ExpectSameProto) {
   original.set_color(ros2::test::protobuf::DummyOne::COLOR_BLUE);
 
   ros2_test_protobuf_point_proto_ros_msgs::msg::DummyOne ros;
-  ros2_test_protobuf_point_proto_ros_msgs::proto_converters::ToRos(original,
-                                                                   &ros);
+  ros2_test_protobuf_point_proto_ros_msgs::msg::pb::ToRos(original, &ros);
   ros2::test::protobuf::DummyOne recovered;
-  ros2_test_protobuf_point_proto_ros_msgs::proto_converters::ToProto(
-      ros, &recovered);
+  ros2_test_protobuf_point_proto_ros_msgs::msg::pb::ToProto(ros, &recovered);
 
   EXPECT_EQ(original.SerializeAsString(), recovered.SerializeAsString());
 }
@@ -216,7 +219,7 @@ TEST(TestEventConverter,
   proto.mutable_duration()->set_nanos(250000000);
 
   ros2_test_protobuf_point_proto_ros_msgs::msg::Event ros;
-  ros2_test_protobuf_point_proto_ros_msgs::proto_converters::ToRos(proto, &ros);
+  ros2_test_protobuf_point_proto_ros_msgs::msg::pb::ToRos(proto, &ros);
 
   EXPECT_EQ(ros.stamp.seconds, 1234567890);
   EXPECT_EQ(ros.stamp.nanos, 500000000);
@@ -235,8 +238,7 @@ TEST(TestEventConverter,
   ros.duration.nanos = 0;
 
   ros2::test::protobuf::Event proto;
-  ros2_test_protobuf_point_proto_ros_msgs::proto_converters::ToProto(ros,
-                                                                     &proto);
+  ros2_test_protobuf_point_proto_ros_msgs::msg::pb::ToProto(ros, &proto);
 
   EXPECT_EQ(proto.stamp().seconds(), 987654321);
   EXPECT_EQ(proto.stamp().nanos(), 123456789);
@@ -254,11 +256,9 @@ TEST(TestEventConverter, GivenProtoEvent_WhenRoundTrip_ExpectSameProto) {
   original.mutable_duration()->set_nanos(1);
 
   ros2_test_protobuf_point_proto_ros_msgs::msg::Event ros;
-  ros2_test_protobuf_point_proto_ros_msgs::proto_converters::ToRos(original,
-                                                                   &ros);
+  ros2_test_protobuf_point_proto_ros_msgs::msg::pb::ToRos(original, &ros);
   ros2::test::protobuf::Event recovered;
-  ros2_test_protobuf_point_proto_ros_msgs::proto_converters::ToProto(
-      ros, &recovered);
+  ros2_test_protobuf_point_proto_ros_msgs::msg::pb::ToProto(ros, &recovered);
 
   EXPECT_EQ(original.SerializeAsString(), recovered.SerializeAsString());
 }
@@ -292,7 +292,7 @@ TEST(TestScalarsConverter, GivenProtoScalars_WhenToRos_ExpectSameFieldValues) {
   const auto proto = MakeProtoScalars();
 
   scalars_msgs::msg::Scalars ros;
-  scalars_msgs::proto_converters::ToRos(proto, &ros);
+  scalars_msgs::msg::pb::ToRos(proto, &ros);
 
   EXPECT_DOUBLE_EQ(ros.f_double, 1.5);
   EXPECT_FLOAT_EQ(ros.f_float, 2.5f);
@@ -316,7 +316,7 @@ TEST(TestScalarsConverter, GivenRosBytes_WhenToProto_ExpectSameBytes) {
   ros.f_bytes = {0x00, 0x80, 0x7f};
 
   ros2::test::protobuf::Scalars proto;
-  scalars_msgs::proto_converters::ToProto(ros, &proto);
+  scalars_msgs::msg::pb::ToProto(ros, &proto);
 
   EXPECT_EQ(proto.f_bytes(), std::string("\x00\x80\x7f", 3));
 }
@@ -325,9 +325,9 @@ TEST(TestScalarsConverter, GivenProtoScalars_WhenRoundTrip_ExpectSameProto) {
   const auto original = MakeProtoScalars();
 
   scalars_msgs::msg::Scalars ros;
-  scalars_msgs::proto_converters::ToRos(original, &ros);
+  scalars_msgs::msg::pb::ToRos(original, &ros);
   ros2::test::protobuf::Scalars recovered;
-  scalars_msgs::proto_converters::ToProto(ros, &recovered);
+  scalars_msgs::msg::pb::ToProto(ros, &recovered);
 
   EXPECT_EQ(original.SerializeAsString(), recovered.SerializeAsString());
 }
@@ -338,14 +338,14 @@ TEST(TestScalarsConverter,
   second_proto.set_f_bytes("\x02");
 
   scalars_msgs::msg::Scalars reused_ros;
-  scalars_msgs::proto_converters::ToRos(MakeProtoScalars(), &reused_ros);
-  scalars_msgs::proto_converters::ToRos(second_proto, &reused_ros);
+  scalars_msgs::msg::pb::ToRos(MakeProtoScalars(), &reused_ros);
+  scalars_msgs::msg::pb::ToRos(second_proto, &reused_ros);
   scalars_msgs::msg::Scalars fresh_ros;
-  scalars_msgs::proto_converters::ToRos(second_proto, &fresh_ros);
+  scalars_msgs::msg::pb::ToRos(second_proto, &fresh_ros);
   EXPECT_EQ(reused_ros, fresh_ros);
 
   ros2::test::protobuf::Scalars reused_proto = MakeProtoScalars();
-  scalars_msgs::proto_converters::ToProto(fresh_ros, &reused_proto);
+  scalars_msgs::msg::pb::ToProto(fresh_ros, &reused_proto);
   EXPECT_EQ(reused_proto.SerializeAsString(), second_proto.SerializeAsString());
 }
 
@@ -376,7 +376,7 @@ TEST(TestRepeatedFieldsConverter,
   const auto proto = MakeProtoRepeatedFields();
 
   repeated_msgs::msg::RepeatedFields ros;
-  repeated_msgs::proto_converters::ToRos(proto, &ros);
+  repeated_msgs::msg::pb::ToRos(proto, &ros);
 
   EXPECT_EQ(ros.values, (std::vector<int32_t>{1, -2}));
   EXPECT_EQ(ros.scores, (std::vector<float>{0.5f}));
@@ -399,7 +399,7 @@ TEST(TestRepeatedFieldsConverter,
   ros.points[1].valid = true;
 
   ros2::test::protobuf::RepeatedFields proto;
-  repeated_msgs::proto_converters::ToProto(ros, &proto);
+  repeated_msgs::msg::pb::ToProto(ros, &proto);
 
   ASSERT_EQ(proto.values_size(), 1);
   EXPECT_EQ(proto.values(0), 3);
@@ -418,9 +418,9 @@ TEST(TestRepeatedFieldsConverter,
   const auto original = MakeProtoRepeatedFields();
 
   repeated_msgs::msg::RepeatedFields ros;
-  repeated_msgs::proto_converters::ToRos(original, &ros);
+  repeated_msgs::msg::pb::ToRos(original, &ros);
   ros2::test::protobuf::RepeatedFields recovered;
-  repeated_msgs::proto_converters::ToProto(ros, &recovered);
+  repeated_msgs::msg::pb::ToProto(ros, &recovered);
 
   EXPECT_EQ(original.SerializeAsString(), recovered.SerializeAsString());
 }
@@ -433,15 +433,14 @@ TEST(TestRepeatedFieldsConverter,
   second_proto.add_points()->set_z(5.0);
 
   repeated_msgs::msg::RepeatedFields reused_ros;
-  repeated_msgs::proto_converters::ToRos(MakeProtoRepeatedFields(),
-                                         &reused_ros);
-  repeated_msgs::proto_converters::ToRos(second_proto, &reused_ros);
+  repeated_msgs::msg::pb::ToRos(MakeProtoRepeatedFields(), &reused_ros);
+  repeated_msgs::msg::pb::ToRos(second_proto, &reused_ros);
   repeated_msgs::msg::RepeatedFields fresh_ros;
-  repeated_msgs::proto_converters::ToRos(second_proto, &fresh_ros);
+  repeated_msgs::msg::pb::ToRos(second_proto, &fresh_ros);
   EXPECT_EQ(reused_ros, fresh_ros);
 
   ros2::test::protobuf::RepeatedFields reused_proto = MakeProtoRepeatedFields();
-  repeated_msgs::proto_converters::ToProto(fresh_ros, &reused_proto);
+  repeated_msgs::msg::pb::ToProto(fresh_ros, &reused_proto);
   EXPECT_EQ(reused_proto.SerializeAsString(), second_proto.SerializeAsString());
 }
 
@@ -457,10 +456,10 @@ TEST(TestDeprecatedFieldConverter,
   // legacy is left at its zero default; it is not touched by the converter.
 
   ros2_test_protobuf_deprecated_field_proto_ros_msgs::msg::DeprecatedField ros;
-  ros2_test_protobuf_deprecated_field_proto_ros_msgs::proto_converters::ToRos(
-      original, &ros);
+  ros2_test_protobuf_deprecated_field_proto_ros_msgs::msg::pb::ToRos(original,
+                                                                     &ros);
   ros2::test::protobuf::DeprecatedField recovered;
-  ros2_test_protobuf_deprecated_field_proto_ros_msgs::proto_converters::ToProto(
+  ros2_test_protobuf_deprecated_field_proto_ros_msgs::msg::pb::ToProto(
       ros, &recovered);
 
   EXPECT_EQ(original.SerializeAsString(), recovered.SerializeAsString());
@@ -486,7 +485,7 @@ TEST(TestDeprecatedEnumValueConverter,
   proto.add_palette(ProtoDeprecatedEnumValue::COLOR_BLUE);
 
   RosDeprecatedEnumValue ros;
-  enum_value_msgs::proto_converters::ToRos(proto, &ros);
+  enum_value_msgs::msg::pb::ToRos(proto, &ros);
 
   EXPECT_EQ(ros.color, RosDeprecatedEnumValue::COLOR_BLUE);
   EXPECT_EQ(ros.palette,
@@ -502,7 +501,7 @@ TEST(TestDeprecatedEnumValueConverter,
   proto.add_palette(kProtoColorGreen);
 
   RosDeprecatedEnumValue ros;
-  enum_value_msgs::proto_converters::ToRos(proto, &ros);
+  enum_value_msgs::msg::pb::ToRos(proto, &ros);
 
   EXPECT_EQ(ros.color, RosDeprecatedEnumValue::COLOR_UNKNOWN);
   EXPECT_EQ(ros.palette,
@@ -518,7 +517,7 @@ TEST(TestDeprecatedEnumValueConverter,
                  RosDeprecatedEnumValue::COLOR_UNKNOWN};
 
   ProtoDeprecatedEnumValue proto;
-  enum_value_msgs::proto_converters::ToProto(ros, &proto);
+  enum_value_msgs::msg::pb::ToProto(ros, &proto);
 
   EXPECT_EQ(proto.color(), ProtoDeprecatedEnumValue::COLOR_RED);
   ASSERT_EQ(proto.palette_size(), 2);
@@ -533,7 +532,7 @@ TEST(TestDeprecatedEnumValueConverter,
   ros.palette = {42, RosDeprecatedEnumValue::COLOR_RED};
 
   ProtoDeprecatedEnumValue proto;
-  enum_value_msgs::proto_converters::ToProto(ros, &proto);
+  enum_value_msgs::msg::pb::ToProto(ros, &proto);
 
   EXPECT_EQ(proto.color(), ProtoDeprecatedEnumValue::COLOR_UNKNOWN);
   ASSERT_EQ(proto.palette_size(), 2);
@@ -550,14 +549,14 @@ TEST(TestDeprecatedEnumValueConverter,
   second_proto.add_palette(ProtoDeprecatedEnumValue::COLOR_BLUE);
 
   RosDeprecatedEnumValue reused_ros;
-  enum_value_msgs::proto_converters::ToRos(first_proto, &reused_ros);
-  enum_value_msgs::proto_converters::ToRos(second_proto, &reused_ros);
+  enum_value_msgs::msg::pb::ToRos(first_proto, &reused_ros);
+  enum_value_msgs::msg::pb::ToRos(second_proto, &reused_ros);
   RosDeprecatedEnumValue fresh_ros;
-  enum_value_msgs::proto_converters::ToRos(second_proto, &fresh_ros);
+  enum_value_msgs::msg::pb::ToRos(second_proto, &fresh_ros);
   EXPECT_EQ(reused_ros, fresh_ros);
 
   ProtoDeprecatedEnumValue reused_proto = first_proto;
-  enum_value_msgs::proto_converters::ToProto(fresh_ros, &reused_proto);
+  enum_value_msgs::msg::pb::ToProto(fresh_ros, &reused_proto);
   EXPECT_EQ(reused_proto.SerializeAsString(), second_proto.SerializeAsString());
 }
 
@@ -572,9 +571,9 @@ TEST(TestAllFieldsDeprecatedConverter,
       &original, original.GetDescriptor()->FindFieldByName("legacy"), 5);
 
   all_deprecated_msgs::msg::AllFieldsDeprecated ros;
-  all_deprecated_msgs::proto_converters::ToRos(original, &ros);
+  all_deprecated_msgs::msg::pb::ToRos(original, &ros);
   ros2::test::protobuf::AllFieldsDeprecated recovered;
-  all_deprecated_msgs::proto_converters::ToProto(ros, &recovered);
+  all_deprecated_msgs::msg::pb::ToProto(ros, &recovered);
 
   EXPECT_EQ(recovered.ByteSizeLong(), 0u);
 }
@@ -592,7 +591,7 @@ TEST(TestDeprecatedMessageConverter,
   proto.add_messages()->set_value(3);
 
   deprecated_message_msgs::msg::DeprecatedMessageHolder ros;
-  deprecated_message_msgs::proto_converters::ToRos(proto, &ros);
+  deprecated_message_msgs::msg::pb::ToRos(proto, &ros);
 
   EXPECT_EQ(ros.message.value, 1);
   ASSERT_EQ(ros.messages.size(), 2u);
@@ -607,9 +606,9 @@ TEST(TestDeprecatedMessageConverter,
   original.add_messages()->set_value(5);
 
   deprecated_message_msgs::msg::DeprecatedMessageHolder ros;
-  deprecated_message_msgs::proto_converters::ToRos(original, &ros);
+  deprecated_message_msgs::msg::pb::ToRos(original, &ros);
   ros2::test::protobuf::DeprecatedMessageHolder recovered;
-  deprecated_message_msgs::proto_converters::ToProto(ros, &recovered);
+  deprecated_message_msgs::msg::pb::ToProto(ros, &recovered);
 
   EXPECT_EQ(original.SerializeAsString(), recovered.SerializeAsString());
 }

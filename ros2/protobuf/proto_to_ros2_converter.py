@@ -11,10 +11,12 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-"""Generates C++ proto<->ROS converter header and source from a proto file.
+"""Generates the C++ proto<->ROS converter header and source of a proto file.
 
-For each proto message the tool emits two free functions in namespace
-``<ros_package_name>::proto_converters``:
+A proto file defines one message, the converters of which go into
+``<ros_package_name>/msg/<ros_file_name>__protobuf.{h,cc}``, next to the
+rosidl header ``<ros_package_name>/msg/<ros_file_name>.hpp``. They are two
+free functions in namespace ``<ros_package_name>::msg::pb``:
 
   void ToRos(const <ProtoType>& proto, <RosType>* ros);
   void ToProto(const <RosType>& ros, <ProtoType>* proto);
@@ -22,8 +24,8 @@ For each proto message the tool emits two free functions in namespace
 The supported subset of proto is enforced by proto_to_ros2.validate_file(),
 the same check proto_to_ros2_msg.py runs, so both tools accept exactly the
 same proto files; see ros2/protobuf/README.md for the constraints.
-Message-type fields call the converters of the ROS package that defines them,
-so each imported proto needs a --dep_mapping entry. Enum fields are cast
+Message-type fields call the converters of the message they reference, so
+each imported proto needs a --dep_mapping entry. Enum fields are cast
 to/from int32_t. Fields marked `deprecated = true` are skipped.
 """
 import argparse
@@ -52,6 +54,14 @@ def _proto_package_to_ns(package):
     return package.replace('.', '::')
 
 
+def _converters_ns(ros_package):
+    return f'{ros_package}::msg::pb'
+
+
+def _converters_include(ros_package, ros_message):
+    return f'{ros_package}/msg/{_to_snake_case(ros_message)}__protobuf.h'
+
+
 # ---------------------------------------------------------------------------
 # Template data
 # ---------------------------------------------------------------------------
@@ -65,7 +75,7 @@ _FIELD_KINDS = {
 
 
 class _Enum(typing.NamedTuple):
-    """A proto enum as seen by proto_converters.cc.em.
+    """A proto enum as seen by message__protobuf.cc.em.
 
     The converters map values by name with a switch: deprecated values have no
     ROS constant, so a plain cast would produce values unknown to ROS.
@@ -82,24 +92,31 @@ class _Enum(typing.NamedTuple):
 
 
 class _Field(typing.NamedTuple):
-    """A message field as seen by proto_converters.cc.em."""
+    """A message field as seen by message__protobuf.cc.em."""
     name: str
     # One of 'enum', 'bytes', 'string', 'message' or 'scalar' (numbers, bool).
     kind: str
     repeated: bool
     # The field's enum; enum fields only.
     enum: _Enum | None = None
-    # ROS package of the referenced message type; message fields only.
+    # ROS package and name of the referenced message type; message fields
+    # only.
     ros_package: str | None = None
+    ros_message: str | None = None
 
     @property
     def converters_ns(self):
         """Namespace of the converters for the referenced message type."""
-        return f'{self.ros_package}::proto_converters'
+        return _converters_ns(self.ros_package)
+
+    @property
+    def converters_include(self):
+        """Header of the converters for the referenced message type."""
+        return _converters_include(self.ros_package, self.ros_message)
 
 
 class _Message(typing.NamedTuple):
-    """A proto message as seen by the proto_converters.*.em templates."""
+    """A proto message as seen by the message__protobuf.*.em templates."""
     proto_type: str
     ros_type: str
     proto_include: str
@@ -138,6 +155,7 @@ def _fields(message, proto_type, proto_type_to_ros_pkg):
         kind = _FIELD_KINDS.get(field.type, 'scalar')
         enum = None
         ros_package = None
+        ros_message = None
         if kind == 'enum':
             if field.type_name not in enums:
                 enums[field.type_name] = _enum(message, proto_type,
@@ -145,6 +163,7 @@ def _fields(message, proto_type, proto_type_to_ros_pkg):
             enum = enums[field.type_name]
         elif kind == 'message':
             ros_package = proto_type_to_ros_pkg[field.type_name]
+            ros_message = field.type_name.rsplit('.', 1)[-1]
         fields.append(
             _Field(
                 name=field.name,
@@ -152,6 +171,7 @@ def _fields(message, proto_type, proto_type_to_ros_pkg):
                 repeated=field.label == FieldDescriptorProto.LABEL_REPEATED,
                 enum=enum,
                 ros_package=ros_package,
+                ros_message=ros_message,
             ))
     return list(enums.values()), fields
 
@@ -161,53 +181,46 @@ def _fields(message, proto_type, proto_type_to_ros_pkg):
 # ---------------------------------------------------------------------------
 
 
-def _convert(descriptor_set, proto_sources, ros_package_name,
+def _convert(descriptor_set, proto_source, ros_package_name,
              proto_type_to_ros_pkg, output_header, output_source):
-    """Generate converter .h and .cc for all proto sources in the descriptor."""
-    messages = []
-    for proto_source in proto_sources:
-        file_proto = proto_to_ros2.find_file_descriptor(descriptor_set,
-                                                        proto_source)
-        if file_proto is None:
-            sys.exit(f'Error: could not find proto source "{proto_source}" in '
-                     f'the descriptor set.')
+    """Generates the converter .h and .cc of a proto source."""
+    file_proto = proto_to_ros2.find_file_descriptor(descriptor_set,
+                                                    proto_source)
+    if file_proto is None:
+        sys.exit(f'Error: could not find proto source "{proto_source}" in '
+                 f'the descriptor set.')
 
-        message = proto_to_ros2.validate_file(file_proto, proto_source,
-                                              proto_type_to_ros_pkg)
-        proto_type = (f'{_proto_package_to_ns(file_proto.package)}'
-                      f'::{message.name}')
-        enums, fields = _fields(message, proto_type, proto_type_to_ros_pkg)
-        messages.append(
-            _Message(
-                proto_type=proto_type,
-                ros_type=f'{ros_package_name}::msg::{message.name}',
-                proto_include=file_proto.name[:-len('.proto')] + '.pb.h',
-                ros_include=(f'{ros_package_name}/msg/'
-                             f'{_to_snake_case(message.name)}.hpp'),
-                enums=enums,
-                fields=fields,
-            ))
+    message = proto_to_ros2.validate_file(file_proto, proto_source,
+                                          proto_type_to_ros_pkg)
+    proto_type = (f'{_proto_package_to_ns(file_proto.package)}'
+                  f'::{message.name}')
+    enums, fields = _fields(message, proto_type, proto_type_to_ros_pkg)
+    msg = _Message(
+        proto_type=proto_type,
+        ros_type=f'{ros_package_name}::msg::{message.name}',
+        proto_include=file_proto.name[:-len('.proto')] + '.pb.h',
+        ros_include=(f'{ros_package_name}/msg/'
+                     f'{_to_snake_case(message.name)}.hpp'),
+        enums=enums,
+        fields=fields,
+    )
 
-    # Converters of other ROS packages called by the message fields.
-    dep_converter_includes = sorted({
-        f'{field.ros_package}/proto_converters.h' for msg in messages
-        for field in msg.fields
-        if field.kind == 'message' and field.ros_package != ros_package_name
+    # Converters of the message types referenced by the fields, from this
+    # or other ROS packages.
+    converter_includes = sorted({
+        field.converters_include for field in fields if field.kind == 'message'
     })
 
-    proto_to_ros2.render_template(
-        'proto_converters.h.em',
-        output_header,
-        ros_package_name=ros_package_name,
-        messages=messages,
+    template_args = dict(
+        converters_ns=_converters_ns(ros_package_name),
+        own_include=_converters_include(ros_package_name, message.name),
+        converter_includes=converter_includes,
+        msg=msg,
     )
-    proto_to_ros2.render_template(
-        'proto_converters.cc.em',
-        output_source,
-        ros_package_name=ros_package_name,
-        dep_converter_includes=dep_converter_includes,
-        messages=messages,
-    )
+    proto_to_ros2.render_template('message__protobuf.h.em', output_header,
+                                  **template_args)
+    proto_to_ros2.render_template('message__protobuf.cc.em', output_source,
+                                  **template_args)
 
 
 # ---------------------------------------------------------------------------
@@ -255,10 +268,9 @@ def main():
     )
     parser.add_argument(
         '--proto_source',
-        action='append',
-        default=[],
+        required=True,
         metavar='PROTO_PATH',
-        help='Relative path of a direct proto source to convert. ',
+        help='Relative path of the direct proto source to convert.',
     )
     args = parser.parse_args()
 
@@ -268,15 +280,9 @@ def main():
         proto_set, args.dep_descriptor_set, args.dep_mapping,
         args.ros_package_name)
 
-    proto_sources = args.proto_source
-    if not proto_sources:
-        open(args.output_header, 'w').close()
-        open(args.output_source, 'w').close()
-        return
-
     _convert(
         descriptor_set=proto_set,
-        proto_sources=proto_sources,
+        proto_source=args.proto_source,
         ros_package_name=args.ros_package_name,
         proto_type_to_ros_pkg=proto_type_to_ros_pkg,
         output_header=args.output_header,

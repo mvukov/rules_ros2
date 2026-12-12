@@ -34,15 +34,6 @@ cpp_proto_ros2_interface_library(
     deps = [":transform_proto"],
 )
 
-ros2_cpp_test(
-    name = "tests",
-    srcs = ["tests.cc"],
-    deps = [
-        ":cpp_proto_ros_msgs",
-        "@googletest//:gtest_main",
-    ],
-)
-
 cpp_proto_ros2_converter_library(
     name = "cpp_proto_ros2_converters",
     deps = [":transform_proto"],
@@ -54,6 +45,7 @@ ros2_cpp_test(
     deps = [
         ":all_fields_deprecated_converters",
         ":cpp_proto_ros2_converters",
+        ":cpp_proto_ros_msgs",
         ":deprecated_enum_value_converters",
         ":deprecated_field_converters",
         ":deprecated_message_converters",

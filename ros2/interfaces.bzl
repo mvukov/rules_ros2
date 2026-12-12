@@ -76,7 +76,7 @@ It is helpful to look at the generated idl file for a .msg/.srv/.action file to 
     provides = [Ros2InterfaceInfo],
 )
 
-def _to_snake_case(not_snake_case):
+def to_snake_case(not_snake_case):
     """ Converts camel-case to snake-case.
 
     Based on convert_camel_case_to_lower_case_underscore from rosidl_cmake.
@@ -364,7 +364,7 @@ def run_generator(
     for src in srcs:
         idl_type_name = _get_idl_type_name(src)
         stem = _get_stem(src)
-        snake_case_stem = _to_snake_case(stem)
+        snake_case_stem = to_snake_case(stem)
         for t in output_mapping:
             relative_file = "{}/{}/{}".format(
                 package_name,
