@@ -1,0 +1,5 @@
+syntax = "proto3";
+
+message NoPackage {
+  int32 value = 1;
+}

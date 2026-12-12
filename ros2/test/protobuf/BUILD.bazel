@@ -1,0 +1,246 @@
+"""Tests for proto -> ROS2 interface conversion."""
+
+load("@com_google_protobuf//bazel:proto_library.bzl", "proto_library")
+load("//ros2:cc_defs.bzl", "ros2_cpp_test")
+load("//ros2:py_defs.bzl", "pytest_test")
+load("//ros2/protobuf:defs.bzl", "cpp_proto_ros2_converter_library", "cpp_proto_ros2_interface_library", "proto_ros2_interface_library")
+
+proto_library(
+    name = "point_proto",
+    srcs = [
+        "dummy_one.proto",
+        "event.proto",
+        "point.proto",
+    ],
+    deps = [
+        "@com_google_protobuf//:duration_proto",
+        "@com_google_protobuf//:timestamp_proto",
+    ],
+)
+
+proto_library(
+    name = "transform_proto",
+    srcs = ["transform.proto"],
+    deps = [":point_proto"],
+)
+
+proto_ros2_interface_library(
+    name = "point_proto_ros_msgs",
+    dep = ":point_proto",
+)
+
+cpp_proto_ros2_interface_library(
+    name = "cpp_proto_ros_msgs",
+    deps = [":transform_proto"],
+)
+
+cpp_proto_ros2_converter_library(
+    name = "cpp_proto_ros2_converters",
+    deps = [":transform_proto"],
+)
+
+ros2_cpp_test(
+    name = "converter_tests",
+    srcs = ["converter_tests.cc"],
+    deps = [
+        ":all_fields_deprecated_converters",
+        ":cpp_proto_ros2_converters",
+        ":cpp_proto_ros_msgs",
+        ":deprecated_enum_value_converters",
+        ":deprecated_field_converters",
+        ":deprecated_message_converters",
+        ":repeated_fields_converters",
+        ":scalars_converters",
+        "@googletest//:gtest_main",
+    ],
+)
+
+ros2_cpp_test(
+    name = "type_adapter_tests",
+    size = "small",
+    srcs = ["type_adapter_tests.cc"],
+    deps = [
+        ":cpp_proto_ros2_converters",
+        "@googletest//:gtest",
+        "@ros2_rclcpp//:rclcpp",
+    ],
+)
+
+proto_library(
+    name = "scalars_proto",
+    srcs = ["scalars.proto"],
+)
+
+cpp_proto_ros2_converter_library(
+    name = "scalars_converters",
+    deps = [":scalars_proto"],
+)
+
+proto_library(
+    name = "repeated_fields_proto",
+    srcs = ["repeated_fields.proto"],
+    deps = [":point_proto"],
+)
+
+cpp_proto_ros2_converter_library(
+    name = "repeated_fields_converters",
+    deps = [":repeated_fields_proto"],
+)
+
+proto_library(
+    name = "file_enum_proto",
+    srcs = ["file_enum.proto"],
+)
+
+proto_library(
+    name = "msg_enum_proto",
+    srcs = ["msg_enum.proto"],
+)
+
+proto_library(
+    name = "no_message_proto",
+    srcs = ["no_message.proto"],
+)
+
+proto_library(
+    name = "two_messages_proto",
+    srcs = ["two_messages.proto"],
+)
+
+proto_library(
+    name = "with_service_proto",
+    srcs = ["with_service.proto"],
+)
+
+proto_library(
+    name = "wrong_message_name_proto",
+    srcs = ["wrong_message_name.proto"],
+)
+
+proto_library(
+    name = "nested_message_proto",
+    srcs = ["nested_message.proto"],
+)
+
+proto_library(
+    name = "oneof_field_proto",
+    srcs = ["oneof_field.proto"],
+)
+
+proto_library(
+    name = "map_field_proto",
+    srcs = ["map_field.proto"],
+)
+
+proto_library(
+    name = "repeated_bytes_proto",
+    srcs = ["repeated_bytes.proto"],
+)
+
+proto_library(
+    name = "foreign_enum_proto",
+    srcs = [
+        "foreign_enum_source.proto",
+        "foreign_enum_usage.proto",
+    ],
+)
+
+proto_library(
+    name = "sibling_proto",
+    srcs = [
+        "sibling_base.proto",
+        "sibling_ref.proto",
+    ],
+)
+
+proto_library(
+    name = "deprecated_field_proto",
+    srcs = ["deprecated_field.proto"],
+)
+
+cpp_proto_ros2_converter_library(
+    name = "deprecated_field_converters",
+    deps = [":deprecated_field_proto"],
+)
+
+proto_library(
+    name = "deprecated_enum_value_proto",
+    srcs = ["deprecated_enum_value.proto"],
+)
+
+cpp_proto_ros2_converter_library(
+    name = "deprecated_enum_value_converters",
+    deps = [":deprecated_enum_value_proto"],
+)
+
+proto_library(
+    name = "deprecated_message_proto",
+    srcs = [
+        "deprecated_message.proto",
+        "deprecated_message_holder.proto",
+    ],
+)
+
+cpp_proto_ros2_converter_library(
+    name = "deprecated_message_converters",
+    deps = [":deprecated_message_proto"],
+)
+
+proto_library(
+    name = "all_fields_deprecated_proto",
+    srcs = ["all_fields_deprecated.proto"],
+)
+
+cpp_proto_ros2_converter_library(
+    name = "all_fields_deprecated_converters",
+    deps = [":all_fields_deprecated_proto"],
+)
+
+proto_library(
+    name = "deprecated_default_enum_value_proto",
+    srcs = ["deprecated_default_enum_value.proto"],
+)
+
+proto_library(
+    name = "deprecated_map_proto",
+    srcs = ["deprecated_map.proto"],
+)
+
+proto_library(
+    name = "no_package_proto",
+    srcs = ["no_package.proto"],
+)
+
+pytest_test(
+    name = "proto_to_ros2_msg_tests",
+    srcs = ["tests.py"],
+    data = [
+        ":all_fields_deprecated_proto",
+        ":deprecated_default_enum_value_proto",
+        ":deprecated_enum_value_proto",
+        ":deprecated_field_proto",
+        ":deprecated_map_proto",
+        ":deprecated_message_proto",
+        ":file_enum_proto",
+        ":foreign_enum_proto",
+        ":map_field_proto",
+        ":msg_enum_proto",
+        ":nested_message_proto",
+        ":no_message_proto",
+        ":no_package_proto",
+        ":oneof_field_proto",
+        ":point_proto",
+        ":repeated_bytes_proto",
+        ":repeated_fields_proto",
+        ":scalars_proto",
+        ":sibling_proto",
+        ":transform_proto",
+        ":two_messages_proto",
+        ":with_service_proto",
+        ":wrong_message_name_proto",
+    ],
+    deps = [
+        "//ros2/protobuf:proto_to_ros2_converter",
+        "//ros2/protobuf:proto_to_ros2_msg",
+    ],
+)
