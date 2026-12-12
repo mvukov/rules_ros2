@@ -1,45 +1,11 @@
-# Proto → ROS 2 interface rules
+# Protobuf messages in ROS 2
 
-This package provides Bazel rules for converting [Protocol Buffer](https://protobuf.dev/)
-message definitions into ROS 2 interface types and optional C++ conversion
-helpers.
+This package provides Bazel rules that generate ROS 2 interface types and C++
+type adapters from [Protocol Buffer](https://protobuf.dev/) message
+definitions. With them, ROS 2 nodes can publish and subscribe to proto messages
+directly.
 
 ## Rules
-
-### `proto_ros2_interface_library`
-
-Generates one ROS 2 `.msg` file for each proto source in a single
-`proto_library` dep. Use this rule when you
-need the generated `.msg` files as input to other interface rules
-(`cpp_ros2_interface_library`, `py_ros2_interface_library`, etc.).
-
-```python
-load("//ros2/protobuf:defs.bzl", "proto_ros2_interface_library")
-
-proto_ros2_interface_library(
-    name = "point_msgs",
-    dep = ":point_proto",
-)
-```
-
-### `cpp_proto_ros2_interface_library`
-
-Runs the full pipeline (proto → `.msg` → ... → C++ code → compilation). Use this rule when you need to
-include the generated message headers in your C++ code.
-
-```python
-load("//ros2/protobuf:defs.bzl", "cpp_proto_ros2_interface_library")
-
-cpp_proto_ros2_interface_library(
-    name = "cpp_point_msgs",
-    deps = [":point_proto"],
-)
-```
-
-Include path: `<ros_package_name>/msg/<ros_file_name>.hpp`, where
-`<ros_file_name>` is the snake_case form of the message name (e.g.
-`src_foo_point_proto_ros_msgs/msg/point.hpp` for `point.proto` in
-`//src/foo:point_proto`).
 
 ### `cpp_proto_ros2_converter_library`
 
@@ -72,6 +38,9 @@ auto subscription = node->create_subscription<foo::Point>(
 
 Subscribers that use the ROS message type receive the same messages.
 
+The library also builds and links the ROS messages of the protos, so a
+separate `cpp_proto_ros2_interface_library` target is not needed.
+
 Each message's converters get their own header, next to the ROS message header
 `<ros_package_name>/msg/<ros_file_name>.hpp`:
 
@@ -94,9 +63,46 @@ Both functions overwrite every field of the output message. Reusing an output
 message across calls (e.g. in a subscription callback) therefore avoids
 reallocating the buffers of strings, `bytes` and repeated fields.
 
+### `cpp_proto_ros2_interface_library`
+
+Runs the full pipeline (proto → `.msg` → ... → C++ code → compilation). Use
+this rule when you need to include the generated message headers in your C++
+code.
+
+```python
+load("//ros2/protobuf:defs.bzl", "cpp_proto_ros2_interface_library")
+
+cpp_proto_ros2_interface_library(
+    name = "cpp_point_msgs",
+    deps = [":point_proto"],
+)
+```
+
+Include path: `<ros_package_name>/msg/<ros_file_name>.hpp`, where
+`<ros_file_name>` is the snake_case form of the message name (e.g.
+`src_foo_point_proto_ros_msgs/msg/point.hpp` for `point.proto` in
+`//src/foo:point_proto`).
+
+### `proto_ros2_interface_library`
+
+Generates one ROS 2 `.msg` file for each proto source in a single
+`proto_library` dep. Use this rule when you need the generated `.msg` files as
+input to other interface rules (`cpp_ros2_interface_library`,
+`py_ros2_interface_library`, etc.).
+
+```python
+load("//ros2/protobuf:defs.bzl", "proto_ros2_interface_library")
+
+proto_ros2_interface_library(
+    name = "point_msgs",
+    dep = ":point_proto",
+)
+```
+
 ## Naming conventions
 
-The message name must be the PascalCase form of the filename stem.
+For the message name, see "One message per file" in
+[Limitations and constraints](#limitations-and-constraints).
 
 The ROS package name is derived from the effective proto import path of the
 first source file (respecting `strip_import_prefix`) and the target name:
@@ -184,3 +190,13 @@ file is either accepted or rejected by both.
   deprecated values (and any value without a counterpart on the other side) to
   the enum's first (default) value. Hence the first value of an enum must not
   be deprecated; that is a build error.
+
+## Alternatives
+
+- [proto2ros](https://github.com/rai-opensource/proto2ros): generates ROS 2
+  message definitions from proto message definitions, plus conversion functions
+  in C++ and Python.
+- [rosidl_typesupport_protobuf](https://github.com/eclipse-ecal/rosidl_typesupport_protobuf):
+  the other direction. A ROS 2 typesupport that generates proto definitions
+  from ROS 2 interfaces and uses Protobuf for serialization, plus type adapters
+  for the generated proto types (e.g. `std_msgs::msg::pb::String`).
