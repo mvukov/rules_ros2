@@ -63,6 +63,32 @@ Both functions overwrite every field of the output message. Reusing an output
 message across calls (e.g. in a subscription callback) therefore avoids
 reallocating the buffers of strings, `bytes` and repeated fields.
 
+### `//ros2/protobuf:builtin_interfaces`
+
+A small C++ library with converters between proto well-known types and ROS 2
+`builtin_interfaces`, for use in your own code. Like the generated converters,
+they overwrite their output and live in the namespace of the ROS message
+package:
+
+```cpp
+#include "ros2/protobuf/builtin_interfaces.h"
+
+// google::protobuf::Timestamp <-> builtin_interfaces::msg::Time.
+builtin_interfaces::msg::pb::ToProto(time, &timestamp);
+builtin_interfaces::msg::pb::ToRos(timestamp, &time);
+
+// google::protobuf::Duration <-> builtin_interfaces::msg::Duration.
+builtin_interfaces::msg::pb::ToProto(ros_duration, &proto_duration);
+builtin_interfaces::msg::pb::ToRos(proto_duration, &ros_duration);
+```
+
+`ToProto` is exact. ROS time and duration have 32-bit seconds, so `ToRos`
+clamps the seconds of values outside of their range (timestamps before 1901 or
+after 2038, durations longer than about 68 years). The duration converters also
+translate between the sign conventions of negative durations: ROS borrows the
+nanoseconds from the seconds (-1.7 s is `{sec: -2, nanosec: 3e8}`), proto
+negates them (`{seconds: -1, nanos: -7e8}`).
+
 ### `cpp_proto_ros2_interface_library`
 
 Runs the full pipeline (proto → `.msg` → ... → C++ code → compilation). Use

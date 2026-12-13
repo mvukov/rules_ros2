@@ -1,3 +1,4 @@
+load("@rules_cc//cc:defs.bzl", "cc_library")
 load("@rules_python//python:defs.bzl", "py_binary", "py_library")
 load("@rules_ros2_pip_deps//:requirements.bzl", "requirement")
 
@@ -36,5 +37,18 @@ py_binary(
     deps = [
         ":proto_to_ros2",
         "@com_google_protobuf//:protobuf_python",
+    ],
+)
+
+# Converters between proto well-known types and ROS 2 builtin_interfaces.
+cc_library(
+    name = "builtin_interfaces",
+    srcs = ["builtin_interfaces.cc"],
+    hdrs = ["builtin_interfaces.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "@com_google_protobuf//:duration_cc_proto",
+        "@com_google_protobuf//:timestamp_cc_proto",
+        "@ros2_rcl_interfaces//:cpp_builtin_interfaces",
     ],
 )

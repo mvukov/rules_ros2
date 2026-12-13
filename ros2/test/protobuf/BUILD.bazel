@@ -56,6 +56,16 @@ ros2_cpp_test(
 )
 
 ros2_cpp_test(
+    name = "builtin_interfaces_tests",
+    size = "small",
+    srcs = ["builtin_interfaces_tests.cc"],
+    deps = [
+        "//ros2/protobuf:builtin_interfaces",
+        "@googletest//:gtest_main",
+    ],
+)
+
+ros2_cpp_test(
     name = "type_adapter_tests",
     size = "small",
     srcs = ["type_adapter_tests.cc"],
