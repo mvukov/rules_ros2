@@ -1030,8 +1030,9 @@ py_generator_aspect = aspect(
             default = Label("@bazel_tools//tools/cpp:current_cc_toolchain"),
         ),
     },
-    required_providers = [Ros2InterfaceInfo],
+    required_providers = [[ProtoInfo], [Ros2InterfaceInfo]],
     required_aspect_providers = [
+        [Ros2InterfaceInfo],
         [IdlAdapterAspectInfo],
         [TypeDescriptionAspectInfo],
         [CGeneratorAspectInfo],
@@ -1053,7 +1054,7 @@ def _merge_py_generator_aspect_infos(py_infos):
         linker_inputs = depset(transitive = [info.linker_inputs for info in py_infos]),
     )
 
-def _py_generator_impl(ctx):
+def py_generator_impl(ctx):
     py_info = _merge_py_generator_aspect_infos([
         dep[PyGeneratorAspectInfo]
         for dep in ctx.attr.deps
@@ -1096,7 +1097,7 @@ py_generator = rule(
             providers = [Ros2InterfaceInfo],
         ),
     },
-    implementation = _py_generator_impl,
+    implementation = py_generator_impl,
 )
 
 def py_ros2_interface_library(name, deps, **kwargs):

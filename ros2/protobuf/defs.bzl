@@ -34,6 +34,8 @@ load(
     "cc_generator_impl",
     "cpp_generator_aspect",
     "idl_adapter_aspect",
+    "py_generator_aspect",
+    "py_generator_impl",
     "to_snake_case",
     "type_description_aspect",
 )
@@ -41,6 +43,8 @@ load("@com_google_protobuf//bazel/common:proto_info.bzl", "ProtoInfo")
 load("@com_google_protobuf//bazel/private:cc_proto_aspect.bzl", "cc_proto_aspect")
 load("@rules_cc//cc:defs.bzl", "CcInfo", "cc_common")
 load("@rules_cc//cc:toolchain_utils.bzl", "find_cpp_toolchain")
+load("@rules_python//python:defs.bzl", "py_library")
+load("@rules_ros2_pip_deps//:requirements.bzl", "requirement")
 
 CppProtoConverterAspectInfo = provider("TBD", fields = ["cc_info"])
 
@@ -154,8 +158,10 @@ def _proto_ros2_interface_library_impl(ctx):
 proto_ros2_interface_library = rule(
     doc = """Generates one ROS 2 .msg file per proto source in a proto_library dep.
 
-Downstream interface rules (cpp_ros2_interface_library, py_ros2_interface_library, etc.)
-can consume the generated messages.
+The .msg files are the outputs of this target. The ROS 2 interface rules
+(cpp_ros2_interface_library, py_ros2_interface_library, etc.) can't consume
+this target; use cpp_proto_ros2_interface_library or
+py_proto_ros2_interface_library on the proto_library targets instead.
 """,
     attrs = {
         "dep": attr.label(
@@ -193,6 +199,54 @@ whose name matches the PascalCase form of the filename stem.
     },
     implementation = _cpp_proto_ros2_interface_library_impl,
 )
+
+_py_proto_ros2_generator = rule(
+    attrs = {
+        "deps": attr.label_list(
+            mandatory = True,
+            aspects = [
+                proto_to_ros2_msg_aspect,
+                idl_adapter_aspect,
+                type_description_aspect,
+                c_generator_aspect,
+                py_generator_aspect,
+            ],
+            providers = [ProtoInfo],
+        ),
+    },
+    implementation = py_generator_impl,
+)
+
+def py_proto_ros2_interface_library(name, deps, **kwargs):
+    """Generates a Python ROS 2 interface library from proto_library deps.
+
+    The Python counterpart of cpp_proto_ros2_interface_library: the generated
+    messages can be used e.g. by rclpy nodes and ROS 2 command line tools.
+
+    Each proto file in deps must be named in snake_case (e.g. my_message.proto)
+    or PascalCase (e.g. MyMessage.proto), and must define exactly one message
+    whose name matches the PascalCase form of the filename stem.
+
+    Args:
+        name: A unique target name.
+        deps: proto_library targets.
+        **kwargs: Forwarded to the underlying rules.
+    """
+    name_py = name + "_py_generator"
+    _py_proto_ros2_generator(
+        name = name_py,
+        deps = deps,
+        **kwargs
+    )
+    py_library(
+        name = name,
+        deps = [
+            name_py,
+            "@ros2_rosidl//:rosidl_parser",
+            requirement("numpy"),
+        ],
+        **kwargs
+    )
 
 def _cpp_proto_ros2_converter_aspect_impl(target, ctx):
     proto_info = target[ProtoInfo]

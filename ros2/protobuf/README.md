@@ -36,7 +36,10 @@ auto subscription = node->create_subscription<foo::Point>(
     "points", 10, [](const foo::Point& point) { ... });
 ```
 
-Subscribers that use the ROS message type receive the same messages.
+Subscribers that use the ROS message type receive the same messages. See
+[examples/protobuf](../../examples/protobuf) for a complete example, with a
+C++ talker and listener that use the proto type, and a Python launch test that
+uses the ROS message type.
 
 The library also builds and links the ROS messages of the protos, so a
 separate `cpp_proto_ros2_interface_library` target is not needed.
@@ -83,12 +86,33 @@ Include path: `<ros_package_name>/msg/<ros_file_name>.hpp`, where
 `src_foo_point_proto_ros_msgs/msg/point.hpp` for `point.proto` in
 `//src/foo:point_proto`).
 
+### `py_proto_ros2_interface_library`
+
+The Python counterpart of `cpp_proto_ros2_interface_library`: generates a Python
+library with the ROS 2 messages of the protos, e.g. for `rclpy` nodes, launch
+tests and ROS 2 command line tools such as `ros2_topic`.
+
+```python
+load("//ros2/protobuf:defs.bzl", "py_proto_ros2_interface_library")
+
+py_proto_ros2_interface_library(
+    name = "py_point_msgs",
+    deps = [":point_proto"],
+)
+```
+
+```python
+from src_foo_point_proto_ros_msgs.msg import Point
+```
+
 ### `proto_ros2_interface_library`
 
 Generates one ROS 2 `.msg` file for each proto source in a single
-`proto_library` dep. Use this rule when you need the generated `.msg` files as
-input to other interface rules (`cpp_ros2_interface_library`,
-`py_ros2_interface_library`, etc.).
+`proto_library` dep. Use this rule when you need the `.msg` files themselves.
+The ROS 2 interface rules (`cpp_ros2_interface_library`,
+`py_ros2_interface_library`, etc.) can't consume this target; use
+`cpp_proto_ros2_interface_library` or `py_proto_ros2_interface_library` on the
+`proto_library` targets instead.
 
 ```python
 load("//ros2/protobuf:defs.bzl", "proto_ros2_interface_library")
