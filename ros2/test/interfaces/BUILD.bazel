@@ -25,6 +25,7 @@ py_ros2_interface_library(
 
 cpp_ros2_interface_library(
     name = "cpp_test_messages",
+    visibility = ["//ros2/test/ament:__pkg__"],
     deps = [":test_messages"],
 )
 
