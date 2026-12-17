@@ -73,20 +73,41 @@ replaces, this plugin:
 launch_testing_ros is imported eagerly: it also imports e.g. rclpy.node,
 which launch files may rely on (as they did with the `launch_test` command).
 """
+from __future__ import annotations
+
+import os
+import pathlib
 import shlex
 import sys
+import types
 import unittest
+from collections.abc import Generator
+from collections.abc import Iterable
+from collections.abc import Iterator
+from collections.abc import Set
+from typing import Any
+from typing import Literal
+from typing import TYPE_CHECKING
 
 import launch_testing.loader
 import launch_testing_ros
 import pytest
 from _pytest.pathlib import import_path
 
+if TYPE_CHECKING:
+    from _pytest._code.code import TerminalRepr
+    from _pytest._code.code import TracebackStyle
+
+# The status of a test case, see _LaunchTestRuns.
+_Status = Literal['passed', 'failed', 'skipped', 'xfailed']
+# The (status, details, duration) of a test case, see _LaunchTestRuns.
+_Outcome = tuple[_Status, str, float | None]
+
 # Plugins which pytest loads along with this one.
 pytest_plugins = ['launch_pytest.plugin']
 
 
-def pytest_addoption(parser):
+def pytest_addoption(parser: pytest.Parser) -> None:
     """Adds --launch-args, as launch_testing's own plugin does.
 
     E.g. `--launch-args a:=1 b:=2` gives `[['a:=1', 'b:=2']]`.
@@ -98,7 +119,7 @@ def pytest_addoption(parser):
                      help='One or more launch arguments, e.g. name:=value')
 
 
-def pytest_configure(config):
+def pytest_configure(config: pytest.Config) -> None:
     """Registers the markers of launch_testing, to avoid warnings."""
     for marker in ('launch_test', 'rostest'):
         config.addinivalue_line(
@@ -107,7 +128,9 @@ def pytest_configure(config):
             'entrypoint (optional)')
 
 
-def pytest_load_initial_conftests(early_config, parser, args):
+def pytest_load_initial_conftests(early_config: pytest.Config,
+                                  parser: pytest.Parser,
+                                  args: list[str]) -> None:
     """Splits e.g. `--launch-args a:=1 b:=2`, given as one arg, into args.
 
     Bazel passes e.g. --test_arg="--launch-args a:=1 b:=2" as a single arg.
@@ -119,7 +142,8 @@ def pytest_load_initial_conftests(early_config, parser, args):
     ]
 
 
-def pytest_pycollect_makemodule(module_path, parent):
+def pytest_pycollect_makemodule(module_path: pathlib.Path,
+                                parent: pytest.Collector) -> pytest.File | None:
     """Returns a LaunchTestModule for a launch_testing file, else None.
 
     pytest calls this for each Python file to collect; returning None lets
@@ -135,8 +159,8 @@ def pytest_pycollect_makemodule(module_path, parent):
             return ImportErrorFile.from_parent(
                 parent,
                 path=module_path,
-                error=pytest.ExceptionInfo.from_current().getrepr(
-                    style='short'))
+                error=str(
+                    pytest.ExceptionInfo.from_current().getrepr(style='short')))
         # Let pytest's default collection report the error.
         return None
     if entrypoint is None:
@@ -150,7 +174,9 @@ def pytest_pycollect_makemodule(module_path, parent):
 
 
 @pytest.hookimpl(wrapper=True)
-def pytest_runtest_makereport(item, call):
+def pytest_runtest_makereport(
+    item: pytest.Item, call: pytest.CallInfo[None]
+) -> Generator[None, pytest.TestReport, pytest.TestReport]:
     """Reports the time of a launch_testing test case as measured by it.
 
     pytest's duration of a LaunchTestCase item is the time its runtest() took,
@@ -163,7 +189,7 @@ def pytest_runtest_makereport(item, call):
     return report
 
 
-def _import(path, config):
+def _import(path: pathlib.Path, config: pytest.Config) -> types.ModuleType:
     """Imports a test file, also if it has dots in its name.
 
     pytest_pycollect_makemodule calls this for each file to collect, before
@@ -191,11 +217,11 @@ def _import(path, config):
 class ImportErrorFile(pytest.File):
     """A file which failed to import; reports the error on collection."""
 
-    def __init__(self, *, error, **kwargs):
+    def __init__(self, *, error: str, **kwargs: Any) -> None:
         super().__init__(**kwargs)
         self.error = error
 
-    def collect(self):
+    def collect(self) -> Iterable[pytest.Item | pytest.Collector]:
         raise self.CollectError(self.error)
 
 
@@ -203,7 +229,7 @@ class LaunchTestCaseError(Exception):
     """A test case failure, with the description reported by unittest."""
 
 
-def _cases(test_suite):
+def _cases(test_suite: unittest.TestSuite) -> Iterator[unittest.TestCase]:
     """Yields the test cases of a (nested) unittest.TestSuite."""
     for test in test_suite:
         if isinstance(test, unittest.TestSuite):
@@ -212,12 +238,14 @@ def _cases(test_suite):
             yield test
 
 
-def _select(test_suite, ids):
+def _select(test_suite: unittest.TestSuite,
+            ids: Set[str]) -> unittest.TestSuite:
     """Returns a unittest.TestSuite of the test cases with the given IDs."""
     selected = unittest.TestSuite(
         [case for case in _cases(test_suite) if case.id() in ids])
     # Don't drop test cases once run, as launch_testing.loader.TestRun does.
-    selected._removeTestAtIndex = lambda *args, **kwargs: None
+    selected._removeTestAtIndex = (  # type: ignore[attr-defined]  # private
+        lambda *args, **kwargs: None)
     return selected
 
 
@@ -226,18 +254,19 @@ class _LaunchTestRuns:
 
     Shared by all items of a launch file. An outcome is a tuple of
     `(status, details, duration)`, with status `passed`, `failed`, `skipped`
-    or `xfailed`, and the duration of the test case in seconds as measured by
-    launch_testing (or None), keyed by the ID of the test case
+    or `xfailed`, details describing e.g. a failure (or empty), and the
+    duration of the test case in seconds as measured by launch_testing (or
+    None), keyed by the ID of the test case
     (`unittest.TestCase.id()`), or by the name of the test run for a test run
     without test cases.
     """
 
-    def __init__(self, test_runs):
+    def __init__(self, test_runs: list[launch_testing.loader.TestRun]) -> None:
         self.test_runs = test_runs
-        self._outcomes = None
-        self._error = None
+        self._outcomes: dict[str, _Outcome] | None = None
+        self._error: Exception | None = None
 
-    def outcome(self, item):
+    def outcome(self, item: LaunchTestCase) -> _Outcome:
         """Returns the outcome for an item, running the test runs if needed.
 
         Only the test cases of the items which pytest selected are run.
@@ -254,10 +283,11 @@ class _LaunchTestRuns:
                 self._error = e
         if self._error is not None:
             raise self._error
+        assert self._outcomes is not None
         return self._outcomes.get(
             item.case_id, ('failed', 'The test case did not run.', None))
 
-    def _run(self, config, ids):
+    def _run(self, config: pytest.Config, ids: Set[str]) -> dict[str, _Outcome]:
         """Runs the test cases with the given IDs, and returns the outcomes."""
         test_runs = []
         for test_run in self.test_runs:
@@ -283,14 +313,14 @@ class _LaunchTestRuns:
 
         # Map unittest's results to statuses; later ones take precedence, as
         # e.g. testCases has all test cases which were run, failed or not.
-        durations = {}
-        statuses = {}
+        durations: dict[str, float] = {}
+        statuses: dict[str, tuple[_Status, str]] = {}
         for test_run in test_runs:
             result = results.get(test_run)
             if result is None:
                 continue  # An earlier test run failed; this one didn't run.
             for case in result.testCases:
-                statuses[case.id()] = ('passed', None)
+                statuses[case.id()] = ('passed', '')
             for case, _ in result.expectedFailures:
                 statuses[case.id()] = ('xfailed', 'expected failure')
             for case in result.unexpectedSuccesses:
@@ -301,9 +331,10 @@ class _LaunchTestRuns:
                 statuses[case.id()] = ('failed', description)
             if not any(True for _ in test_run.all_cases()):
                 # A test run without test cases checks the launch only.
-                statuses[str(test_run)] = (('passed',
-                                            None) if result.wasSuccessful() else
-                                           ('failed', 'The launch failed.'))
+                if result.wasSuccessful():
+                    statuses[str(test_run)] = ('passed', '')
+                else:
+                    statuses[str(test_run)] = ('failed', 'The launch failed.')
             durations.update((case.id(), duration)
                              for case, duration in result.testTimes.items())
 
@@ -316,13 +347,13 @@ class _LaunchTestRuns:
 class LaunchTestModule(pytest.File):
     """A launch_testing launch file, with test cases grouped by class."""
 
-    def collect(self):
+    def collect(self) -> Iterator[pytest.Item | pytest.Collector]:
         module = _import(self.path, self.config)
         runs = _LaunchTestRuns(
             launch_testing.loader.LoadTestsFromPythonModule(
                 module, name=module.__name__))
 
-        classes = {}
+        classes: dict[str, list[unittest.TestCase]] = {}
         for test_run in runs.test_runs:
             cases = list(test_run.all_cases())
             if not cases:
@@ -344,12 +375,13 @@ class LaunchTestModule(pytest.File):
 class LaunchTestClass(pytest.Collector):
     """A unittest.TestCase class of a launch file."""
 
-    def __init__(self, *, runs, cases, **kwargs):
+    def __init__(self, *, runs: _LaunchTestRuns, cases: list[unittest.TestCase],
+                 **kwargs: Any) -> None:
         super().__init__(**kwargs)
         self.runs = runs
         self.cases = cases
 
-    def collect(self):
+    def collect(self) -> Iterator[LaunchTestCase]:
         for case in self.cases:
             yield LaunchTestCase.from_parent(self,
                                              name=case._testMethodName,
@@ -360,14 +392,15 @@ class LaunchTestClass(pytest.Collector):
 class LaunchTestCase(pytest.Item):
     """A test case of a launch file."""
 
-    def __init__(self, *, runs, case_id, **kwargs):
+    def __init__(self, *, runs: _LaunchTestRuns, case_id: str,
+                 **kwargs: Any) -> None:
         super().__init__(**kwargs)
         self.runs = runs
         self.case_id = case_id
         # As measured by launch_testing, see pytest_runtest_makereport.
-        self.duration = None
+        self.duration: float | None = None
 
-    def runtest(self):
+    def runtest(self) -> None:
         outcome, details, self.duration = self.runs.outcome(self)
         if outcome == 'failed':
             raise LaunchTestCaseError(details)
@@ -376,10 +409,14 @@ class LaunchTestCase(pytest.Item):
         if outcome == 'xfailed':
             pytest.xfail(details)
 
-    def repr_failure(self, excinfo):
+    def repr_failure(
+        self,
+        excinfo: pytest.ExceptionInfo[BaseException],
+        style: TracebackStyle | None = None,
+    ) -> str | TerminalRepr:
         if isinstance(excinfo.value, LaunchTestCaseError):
             return str(excinfo.value)
-        return super().repr_failure(excinfo)
+        return super().repr_failure(excinfo, style)
 
-    def reportinfo(self):
+    def reportinfo(self) -> tuple[os.PathLike[str] | str, int | None, str]:
         return self.path, None, self.case_id
