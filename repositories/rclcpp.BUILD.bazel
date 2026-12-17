@@ -69,13 +69,27 @@ ament_version_header(
     package_xml = "rclcpp/package.xml",
 )
 
+_TYPE_ADAPTER_HDR = "rclcpp/include/rclcpp/type_adapter.hpp"
+
+# Header-only, standalone: lets e.g. proto converter libraries specialize
+# rclcpp::TypeAdapter without depending on the whole rclcpp.
+ros2_cpp_library(
+    name = "type_adapter",
+    hdrs = [_TYPE_ADAPTER_HDR],
+    includes = ["rclcpp/include"],
+    visibility = ["//visibility:public"],
+)
+
 ros2_cpp_library(
     name = "rclcpp",
     srcs = glob([
         "rclcpp/src/**/*.cpp",
         "rclcpp/src/**/*.hpp",
     ]),
-    hdrs = glob(["rclcpp/include/**/*.hpp"]) + [
+    hdrs = glob(
+        ["rclcpp/include/**/*.hpp"],
+        exclude = [_TYPE_ADAPTER_HDR],
+    ) + [
         ":logging_macros",
         ":rclcpp_interfaces",
         ":rclcpp_version_h",
@@ -87,6 +101,7 @@ ros2_cpp_library(
     ],
     visibility = ["//visibility:public"],
     deps = [
+        ":type_adapter",
         "@ros2_ament_index//:ament_index_cpp",
         "@ros2_libstatistics_collector//:libstatistics_collector",
         "@ros2_rcl//:rcl",
