@@ -1,0 +1,15 @@
+load("@com_github_mvukov_rules_ros2//ros2:test.bzl", "ros2_test")
+
+[ros2_test(
+    name = marker + "_marker_tests",
+    size = "small",
+    # Fail if the marker is unknown to pytest.
+    args = [
+        "-W",
+        "error::pytest.PytestUnknownMarkWarning",
+    ],
+    launch_file = marker + "_marker_tests.py",
+) for marker in [
+    "launch_test",
+    "rostest",
+]]
