@@ -1,0 +1,32 @@
+load("@bazel_skylib//rules:build_test.bzl", "build_test")
+load("@bazel_skylib//rules:common_settings.bzl", "bool_flag")
+load("@com_github_mvukov_rules_ros2//ros2:ament.bzl", "ros2_ament_setup")
+load(":transition.bzl", "transitioned_deps")
+
+bool_flag(
+    name = "transitioned",
+    build_setting_default = False,
+)
+
+_DEPS = ["//ros2/test/interfaces:cpp_test_messages"]
+
+transitioned_deps(
+    name = "transitioned_deps",
+    testonly = True,
+    tags = ["manual"],
+    deps = _DEPS,
+)
+
+# Regression coverage for conflicting actions in ros2_ament_setup when the same
+# interfaces are reachable via differently transitioned edges.
+ros2_ament_setup(
+    name = "ament_setup_with_transitioned_deps",
+    testonly = True,
+    tags = ["manual"],
+    deps = _DEPS + [":transitioned_deps"],
+)
+
+build_test(
+    name = "ament_setup_with_transitioned_deps_test",
+    targets = [":ament_setup_with_transitioned_deps"],
+)

@@ -105,6 +105,7 @@ def create_interface_struct(target):
         # Tuple, not list: an inline [] here would be an unfrozen value, which depset()
         # (see Ros2InterfaceCollectorAspectInfo below) rejects as a struct field.
         idl_files = tuple(target[IdlAdapterAspectInfo].idl_files) if IdlAdapterAspectInfo in target else (),
+        target_label = str(target.label),
     )
 
 def _ros2_interface_collector_aspect_impl(target, ctx):
