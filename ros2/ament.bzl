@@ -6,8 +6,10 @@ load("@bazel_skylib//lib:paths.bzl", "paths")
 load(
     "@com_github_mvukov_rules_ros2//ros2:interfaces.bzl",
     "Ros2InterfaceInfo",
+    "c_generator_aspect",
     "cpp_generator_aspect",
     "idl_adapter_aspect",
+    "type_description_aspect",
 )
 load(
     "@com_github_mvukov_rules_ros2//ros2:plugin_aspects.bzl",
@@ -24,7 +26,6 @@ load(
     "expand_template_impl",
 )
 load("@rules_cc//cc:defs.bzl", "cc_library")
-load("@rules_python//python:defs.bzl", "PyInfo")
 
 _AMENT_SETUP_MODULE = "ament_setup"
 
@@ -36,20 +37,30 @@ _PACKAGE_XML_TEMPLATE = """\
 </package>
 """
 
-_RESOURCE_INDEX_PATH = "share/ament_index/resource_index"
+_SHARE_PATH = "share"
+_RESOURCE_INDEX_PATH = paths.join(_SHARE_PATH, "ament_index", "resource_index")
 _PACKAGES_PATH = paths.join(_RESOURCE_INDEX_PATH, "packages")
 _PACKAGE_XML = "package.xml"
 
+def _write_package_marker(ctx, prefix_path, package_name):
+    """Writes an (empty) marker file for the package in the ament index.
+
+    See https://github.com/ament/ament_cmake/blob/rolling/ament_cmake_core/doc/resource_index.md
+    """
+    marker = ctx.actions.declare_file(paths.join(prefix_path, _PACKAGES_PATH, package_name))
+    ctx.actions.write(marker, "")
+    return marker
+
 def _write_package_xml(ctx, prefix_path, package_name):
     package_xml = ctx.actions.declare_file(
-        paths.join(prefix_path, _PACKAGES_PATH, package_name, _PACKAGE_XML),
+        paths.join(prefix_path, _SHARE_PATH, package_name, _PACKAGE_XML),
     )
     ctx.actions.write(package_xml, _PACKAGE_XML_TEMPLATE.format(package_name = package_name))
     return package_xml
 
 def get_plugins_xml_path(plugin_package, plugin_target_name):
     """Returns prefix-path relative plugins XML file."""
-    return paths.join(_PACKAGES_PATH, plugin_package, plugin_target_name + "_plugins.xml")
+    return paths.join(_SHARE_PATH, plugin_package, plugin_target_name + "_plugins.xml")
 
 def _write_plugin_manifest(ctx, prefix_path, base_package, plugin_package, plugin_target_name):
     manifest = ctx.actions.declare_file(
@@ -126,13 +137,15 @@ def _ros2_ament_setup_rule_impl(ctx):
 
         base_package = _get_package_name(types_to_bases_and_names.values()[0][0])
         if base_package not in registered_packages:
+            outputs.append(_write_package_marker(ctx, prefix_path, base_package))
             outputs.append(_write_package_xml(ctx, prefix_path, base_package))
             registered_packages.append(base_package)
 
         plugin_package = _get_package_name(types_to_bases_and_names.keys()[0])
         if plugin_package not in registered_packages:
+            outputs.append(_write_package_marker(ctx, prefix_path, plugin_package))
             outputs.append(_write_package_xml(ctx, prefix_path, plugin_package))
-            registered_packages.append(base_package)
+            registered_packages.append(plugin_package)
 
         outputs.append(_write_plugin_manifest(
             ctx,
@@ -169,16 +182,22 @@ def _ros2_ament_setup_rule_impl(ctx):
         package_name = plugin.package_name
 
         if package_name not in registered_packages:
+            outputs.append(_write_package_marker(ctx, prefix_path, package_name))
             outputs.append(_write_package_xml(ctx, prefix_path, package_name))
             registered_packages.append(package_name)
-        dynamic_library = ctx.actions.declare_file(
-            paths.join(prefix_path, "lib", "lib" + package_name + "__" + "rosidl_typesupport_cpp" + ".so"),
-        )
-        ctx.actions.symlink(
-            output = dynamic_library,
-            target_file = plugin.dynamic_library,
-        )
-        outputs.append(dynamic_library)
+
+        # The plugin library contains both the rosidl_typesupport_cpp and
+        # the rosidl_typesupport_introspection_cpp type supports. Expose it
+        # under both names, as tools like generic service clients load both.
+        for typesupport in ["rosidl_typesupport_cpp", "rosidl_typesupport_introspection_cpp"]:
+            dynamic_library = ctx.actions.declare_file(
+                paths.join(prefix_path, "lib", "lib" + package_name + "__" + typesupport + ".so"),
+            )
+            ctx.actions.symlink(
+                output = dynamic_library,
+                target_file = plugin.dynamic_library,
+            )
+            outputs.append(dynamic_library)
 
     idls_from_deps = depset(
         transitive = [
@@ -196,21 +215,39 @@ def _ros2_ament_setup_rule_impl(ctx):
     for idl in idls:
         package_name = idl.package_name
         if package_name not in registered_packages:
+            outputs.append(_write_package_marker(ctx, prefix_path, package_name))
             outputs.append(_write_package_xml(ctx, prefix_path, package_name))
             registered_packages.append(package_name)
         idl_manifest_contents = []
         for src in idl.srcs:
-            if src.extension != "msg":
+            if src.extension not in ("msg", "srv", "action"):
                 continue
+            subdir = src.extension
             src_file = ctx.actions.declare_file(
-                paths.join(prefix_path, "share", package_name, "msg", src.basename),
+                paths.join(prefix_path, _SHARE_PATH, package_name, subdir, src.basename),
             )
             ctx.actions.symlink(
                 output = src_file,
                 target_file = src,
             )
             outputs.append(src_file)
-            idl_manifest_contents.append(paths.join("msg", src.basename))
+            idl_manifest_contents.append(paths.join(subdir, src.basename))
+
+        # Generated IDL files in the output tree such that the rosbag mcap writer can include them in the metadata.
+        # mcap supports both IDL and msg definitions, but not combinations. Therefore, if any handwritten IDL files are
+        # present, the rosbag writer also needs any generated IDL files it depends on.
+        if idl.idl_files != None:
+            for idl in idl.idl_files:
+                subdir = idl.dirname.split("/")[-1]
+                src_file = ctx.actions.declare_file(
+                    paths.join(prefix_path, _SHARE_PATH, package_name, subdir, idl.basename),
+                )
+                ctx.actions.symlink(
+                    output = src_file,
+                    target_file = idl,
+                )
+                outputs.append(src_file)
+                idl_manifest_contents.append(paths.join(subdir, src.basename))
 
         idl_manifest = ctx.actions.declare_file(
             paths.join(prefix_path, _RESOURCE_INDEX_PATH, "rosidl_interfaces", package_name),
@@ -237,6 +274,17 @@ def _ros2_ament_setup_rule_impl(ctx):
     ]
 
 ros2_ament_setup = rule(
+    doc = """Assembles an ament index (package.xml, .msg/.srv/.action files, plugin manifests, ...) for use at runtime.
+
+Note on generated IDL files: rosidl code generation (and with it, the .idl files produced from
+.msg/.srv/.action definitions) only runs for a `ros2_interface_library` if something in the
+dependency graph actually generates language bindings for it (e.g. `cpp_ros2_interface_library`
+or `py_ros2_interface_library`), or the `ros2_interface_library` is listed directly in `idl_deps`.
+A `ros2_interface_library` that's only reachable through `deps`/`data` without any such
+lang-bindings target still gets its .msg/.srv/.action sources registered in the ament index, but
+no .idl file is generated or embedded for it. This mainly matters for the rosbag mcap writer,
+which uses the generated .idl files (falling back to .msg/.srv/.action with a warning otherwise).
+""",
     attrs = {
         "deps": attr.label_list(
             mandatory = True,
@@ -246,8 +294,15 @@ ros2_ament_setup = rule(
             ],
         ),
         "idl_deps": attr.label_list(
+            doc = """Interface/plugin targets to additionally generate language bindings and IDL files for.
+
+Unlike `deps`, listing a `ros2_interface_library` here forces rosidl code generation to run for
+it directly, which is what makes its generated .idl file available (see the rule doc above).
+""",
             aspects = [
                 idl_adapter_aspect,
+                type_description_aspect,
+                c_generator_aspect,
                 cpp_generator_aspect,
                 ros2_idl_plugin_aspect,
             ],
@@ -257,77 +312,6 @@ ros2_ament_setup = rule(
     implementation = _ros2_ament_setup_rule_impl,
 )
 
-def py_create_ament_setup(ament_prefix_path):
-    """ The client code must do `import os`. """
-    if ament_prefix_path == None:
-        return "os.unsetenv('AMENT_PREFIX_PATH')"
-    return "os.environ['AMENT_PREFIX_PATH'] = '{}'".format(ament_prefix_path)
-
-def _py_launcher_rule_impl(ctx):
-    output = ctx.actions.declare_file(ctx.attr.name + ".py")
-    ament_prefix_path = ctx.attr.ament_setup[Ros2AmentSetupInfo].ament_prefix_path
-
-    substitutions = dicts.add(
-        ctx.attr.substitutions,
-        {
-            "{ament_setup}": py_create_ament_setup(ament_prefix_path),
-        },
-    )
-
-    expand_template_impl(
-        ctx,
-        template = ctx.file.template,
-        output = output,
-        substitutions = substitutions,
-        is_executable = False,
-    )
-
-    files = depset([output])
-    runfiles = ctx.runfiles(transitive_files = files)
-    runfiles = runfiles.merge(ctx.attr.ament_setup[DefaultInfo].default_runfiles)
-    return [
-        DefaultInfo(
-            files = files,
-            runfiles = runfiles,
-        ),
-        PyInfo(
-            transitive_sources = files,
-        ),
-    ]
-
-py_launcher_rule = rule(
-    attrs = {
-        "ament_setup": attr.label(
-            mandatory = True,
-            providers = [Ros2AmentSetupInfo],
-        ),
-        "data": attr.label_list(allow_files = True),
-        "substitutions": attr.string_dict(mandatory = True),
-        "template": attr.label(
-            mandatory = True,
-            allow_single_file = True,
-        ),
-    },
-    implementation = _py_launcher_rule_impl,
-)
-
-def py_launcher(name, deps, idl_deps = None, **kwargs):
-    ament_setup = name + "_ament_setup"
-    testonly = kwargs.get("testonly", False)
-    ros2_ament_setup(
-        name = ament_setup,
-        deps = deps,
-        idl_deps = idl_deps,
-        tags = ["manual"],
-        testonly = testonly,
-    )
-    py_launcher_rule(
-        name = name,
-        ament_setup = ament_setup,
-        **kwargs
-    )
-    return name + ".py"
-
 def split_kwargs(**kwargs):
     """Split kwargs into those to be forwarded to the actual binary target and launcher target respectively."""
     launcher_attrs = ["args", "env", "flaky", "size", "tags", "timeout", "toolchains", "visibility"]
@@ -336,17 +320,24 @@ def split_kwargs(**kwargs):
 
 SH_TOOLCHAIN = "@rules_shell//shell:toolchain_type"
 
-def _sh_launcher_rule_impl(ctx):
+def _sh_exec_launcher_rule_impl(ctx):
     output = ctx.actions.declare_file(ctx.attr.name)
     ament_prefix_path = ""
     if ctx.attr.ament_setup != None:
         ament_prefix_path = ctx.attr.ament_setup[Ros2AmentSetupInfo].ament_prefix_path or ""
 
+    # Like the entry point, relative to the runfiles directory, which is the
+    # working directory of the launcher. Empty if the entry point is run directly.
+    run_test_isolated = ""
+    if ctx.attr.run_test_isolated != None:
+        run_test_isolated = ctx.executable.run_test_isolated.short_path
+
     substitutions = dicts.add(
         ctx.attr.substitutions,
         {
             "{{ament_prefix_path}}": ament_prefix_path,
-            "{{bash_bin}}": ctx.toolchains[SH_TOOLCHAIN].path,
+            "{{run_test_isolated}}": run_test_isolated,
+            "{{sh_bin}}": ctx.toolchains[SH_TOOLCHAIN].path,
         },
     )
 
@@ -362,6 +353,8 @@ def _sh_launcher_rule_impl(ctx):
     runfiles = ctx.runfiles(transitive_files = files)
     if ctx.attr.ament_setup != None:
         runfiles = runfiles.merge(ctx.attr.ament_setup[DefaultInfo].default_runfiles)
+    if ctx.attr.run_test_isolated != None:
+        runfiles = runfiles.merge(ctx.attr.run_test_isolated[DefaultInfo].default_runfiles)
     return [
         DefaultInfo(
             files = files,
@@ -369,23 +362,48 @@ def _sh_launcher_rule_impl(ctx):
         ),
     ]
 
-sh_launcher_rule = rule(
+sh_exec_launcher_rule = rule(
     attrs = {
         "ament_setup": attr.label(
             providers = [Ros2AmentSetupInfo],
         ),
         "data": attr.label_list(allow_files = True),
+        "run_test_isolated": attr.label(
+            doc = "If set, the entry point is run via this executable, which reserves a unique ROS_DOMAIN_ID.",
+            executable = True,
+            cfg = "target",
+        ),
         "substitutions": attr.string_dict(mandatory = True),
         "template": attr.label(
             mandatory = True,
             allow_single_file = True,
         ),
     },
-    implementation = _sh_launcher_rule_impl,
+    implementation = _sh_exec_launcher_rule_impl,
     toolchains = [SH_TOOLCHAIN],
 )
 
-def sh_launcher(name, ament_setup_deps = None, idl_deps = None, **kwargs):
+def sh_exec_launcher(name, is_test, ament_setup_deps = None, idl_deps = None, **kwargs):
+    """Generates a shell script that sets up the ROS 2 environment and exec()s a binary.
+
+    Used by `ros2_cpp_binary`/`ros2_cpp_test`, `ros2_py_binary`/`ros2_py_test`, and `ros2_rust_test` to
+    wrap a compiled executable or a `py_binary`/`py_test`.  The generated shell script is the `srcs` of
+    an `sh_binary`/`sh_test` target.  Requires /bin/sh at runtime.
+
+    For tests (`is_test = True`), the binary is run via `run_test_isolated` such that
+    tests running in parallel get unique ROS_DOMAIN_IDs. Under the Linux network sandbox
+    (--sandbox_default_allow_network=false), each test has its own network namespace, so
+    reservations don't see each other and every test may get the same ROS_DOMAIN_ID; that's
+    fine since the namespace already isolates the tests.
+
+    Args:
+        name: Name for the launcher rule target.
+        is_test: If true, the launcher wraps a test.  Independent of `testonly`, which only
+            restricts who may depend on the launcher.
+        ament_setup_deps: Dependencies for ament setup.  If None, ament setup is skipped.
+        idl_deps: Additional IDL dependencies used as runtime plugins.
+        **kwargs: Forwarded to `sh_exec_launcher_rule` (e.g. `template`, `substitutions`, `data`, `tags`, `testonly`)
+    """
     testonly = kwargs.get("testonly", False)
     ament_setup = None
     if ament_setup_deps != None:
@@ -397,9 +415,13 @@ def sh_launcher(name, ament_setup_deps = None, idl_deps = None, **kwargs):
             tags = ["manual"],
             testonly = testonly,
         )
-    sh_launcher_rule(
+    run_test_isolated = None
+    if is_test:
+        run_test_isolated = "@com_github_mvukov_rules_ros2//ros2/domain_coordinator:run_test_isolated"
+    sh_exec_launcher_rule(
         name = name,
         ament_setup = ament_setup,
+        run_test_isolated = run_test_isolated,
         **kwargs
     )
 

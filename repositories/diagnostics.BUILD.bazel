@@ -8,6 +8,7 @@ load("@rules_python//python:defs.bzl", "py_library")
 
 ros2_cpp_library(
     name = "cpp_diagnostic_updater",
+    srcs = ["diagnostic_updater/src/diagnostic_updater.cpp"],
     hdrs = glob(["diagnostic_updater/include/**/*.hpp"]),
     includes = ["diagnostic_updater/include"],
     visibility = ["//visibility:public"],
@@ -89,6 +90,16 @@ ros2_cpp_binary(
     visibility = ["//visibility:public"],
     deps = [
         ":diagnostic_aggregator",
+        "@ros2_common_interfaces//:c_diagnostic_msgs",
+        "@ros2_rclcpp//:rclcpp",
+    ],
+)
+
+ros2_cpp_binary(
+    name = "add_analyzer",
+    srcs = ["diagnostic_aggregator/src/add_analyzer.cpp"],
+    visibility = ["//visibility:public"],
+    deps = [
         "@ros2_common_interfaces//:c_diagnostic_msgs",
         "@ros2_rclcpp//:rclcpp",
     ],

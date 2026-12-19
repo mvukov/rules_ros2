@@ -65,8 +65,8 @@ rust_binary(
     visibility = ["//visibility:public"],
     deps = [
         ":rust_chatter_interface",
+        "@com_github_mvukov_rules_ros2//repositories/rust:signal-hook",
         "@ros2_rust//:rclrs",
-        "@rules_ros2_crate_index//:signal-hook",
     ],
 )
 
@@ -76,8 +76,8 @@ rust_binary(
     visibility = ["//visibility:public"],
     deps = [
         ":rust_chatter_interface",
+        "@com_github_mvukov_rules_ros2//repositories/rust:signal-hook",
         "@ros2_rust//:rclrs",
-        "@rules_ros2_crate_index//:signal-hook",
     ],
 )
 
@@ -89,6 +89,7 @@ expand_template(
         "{roudi_path}": "$(rootpath @iceoryx//:iox_roudi)",
     },
     template = "roudi.py.tpl",
+    visibility = ["//zero_copy/houston:__pkg__"],
 )
 
 py_library(

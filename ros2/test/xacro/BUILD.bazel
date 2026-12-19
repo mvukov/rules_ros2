@@ -1,4 +1,4 @@
-load("@rules_python//python:defs.bzl", "py_test")
+load("@com_github_mvukov_rules_ros2//ros2:py_defs.bzl", "pytest_test")
 load("//ros2:xacro.bzl", "xacro")
 
 xacro(
@@ -22,9 +22,8 @@ xacro(
     main = "test_with_params.xacro",
 )
 
-py_test(
+pytest_test(
     name = "tests",
-    size = "small",
     srcs = ["tests.py"],
     data = [
         ":test_include",

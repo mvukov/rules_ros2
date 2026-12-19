@@ -1,3 +1,5 @@
+import zero_copy.roudi  # This is an auto-generated file, see BUILD.bazel file.
+
 from ros2.houston import entity
 
 
@@ -9,7 +11,7 @@ def create_deployment() -> entity.Deployment:
                                    value='zero_copy/cyclonedds.xml'),
         entity.Process(
             name='iceoryx_roudi',
-            executable='../iceoryx/iceoryx/bin/iox-roudi',
+            executable=zero_copy.roudi.ROUDI_PATH,
             arguments=['-c', 'zero_copy/roudi.toml'],
         ),
         entity.RosNode(name='talker', executable='zero_copy/talker'),

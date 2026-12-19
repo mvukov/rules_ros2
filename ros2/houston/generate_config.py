@@ -4,6 +4,7 @@ import dataclasses
 import importlib.util
 import os
 import pathlib
+import sys
 
 import deepmerge
 import toml
@@ -278,11 +279,17 @@ if __name__ == '__main__':
     parser.add_argument('--groundcontrol_config',
                         type=pathlib.Path,
                         required=True)
+    parser.add_argument('--python_path',
+                        action='append',
+                        default=[],
+                        help='Extra import roots for launch files.')
     parser.add_argument('--executable_paths',
                         nargs='+',
                         type=pathlib.Path,
                         required=True)
     args = parser.parse_args()
+    # The execroot holds the source files, the extra roots hold generated ones.
+    sys.path[1:1] = [os.getcwd(), *args.python_path]
 
     generate_groundcontrol_config_file(args.deployment_specs,
                                        args.merged_params_exec_path,

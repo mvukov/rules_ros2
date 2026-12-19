@@ -13,7 +13,6 @@
 # limitations under the License.
 import pathlib
 
-import pytest
 import rosbag2_py
 
 SQLITE3_STORAGE_ID = 'sqlite3'
@@ -41,7 +40,8 @@ def make_bag(bag_filepath: pathlib.Path, storage_id: str):
             output_serialization_format=SERIALIZATION_FORMAT),
     )
     writer.create_topic(
-        rosbag2_py.TopicMetadata(name=ODOMETRY_TOPIC,
+        rosbag2_py.TopicMetadata(id=42,
+                                 name=ODOMETRY_TOPIC,
                                  type=ODOMETRY_MESSAGE_TYPE,
                                  serialization_format=SERIALIZATION_FORMAT))
 
@@ -54,8 +54,3 @@ def test_write_to_sqlite(tmp_path):
 def test_write_to_mcap(tmp_path):
     bag_filepath = tmp_path / 'test.mcap'
     make_bag(bag_filepath=bag_filepath, storage_id=MCAP_STORAGE_ID)
-
-
-if __name__ == '__main__':
-    # TODO(mvukov) Make a pytest runner for regular tests.
-    raise SystemExit(pytest.main([__file__]))

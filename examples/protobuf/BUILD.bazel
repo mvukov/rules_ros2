@@ -1,0 +1,68 @@
+load("@com_github_mvukov_rules_ros2//ros2:cc_defs.bzl", "ros2_cpp_binary")
+load("@com_github_mvukov_rules_ros2//ros2:launch.bzl", "ros2_launch")
+load("@com_github_mvukov_rules_ros2//ros2:test.bzl", "ros2_test")
+load("@com_github_mvukov_rules_ros2//ros2:topic.bzl", "ros2_topic")
+load(
+    "@com_github_mvukov_rules_ros2//ros2/protobuf:defs.bzl",
+    "cpp_proto_ros2_converter_library",
+    "py_proto_ros2_interface_library",
+)
+load("@com_google_protobuf//bazel:proto_library.bzl", "proto_library")
+
+proto_library(
+    name = "greeting_proto",
+    srcs = ["greeting.proto"],
+)
+
+# The proto type, the ROS message protobuf_greeting_proto_ros_msgs/msg/Greeting
+# and the rclcpp::TypeAdapter between them, for C++ nodes.
+cpp_proto_ros2_converter_library(
+    name = "greeting_converters",
+    deps = [":greeting_proto"],
+)
+
+ros2_cpp_binary(
+    name = "talker",
+    srcs = ["talker.cc"],
+    deps = [
+        ":greeting_converters",
+        "@ros2_rclcpp//:rclcpp",
+    ],
+)
+
+ros2_cpp_binary(
+    name = "listener",
+    srcs = ["listener.cc"],
+    deps = [
+        ":greeting_converters",
+        "@ros2_rclcpp//:rclcpp",
+    ],
+)
+
+ros2_launch(
+    name = "protobuf",
+    launch_file = "protobuf_launch.py",
+    nodes = [
+        ":listener",
+        ":talker",
+    ],
+)
+
+# The generated ROS message for Python, e.g. for rclpy nodes and ROS tools.
+py_proto_ros2_interface_library(
+    name = "py_greeting_msgs",
+    deps = [":greeting_proto"],
+)
+
+ros2_test(
+    name = "tests",
+    size = "small",
+    launch_file = "tests.py",
+    nodes = [":talker"],
+    deps = [":py_greeting_msgs"],
+)
+
+ros2_topic(
+    name = "topic",
+    deps = [":py_greeting_msgs"],
+)

@@ -5,6 +5,7 @@ ros2_deployment(
     data = [
         "//zero_copy:cyclonedds.xml",
         "//zero_copy:roudi.toml",
+        "//zero_copy:roudi_py",
     ],
     launch_file = "zero_copy.py",
     nodes = [

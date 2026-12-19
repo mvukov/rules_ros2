@@ -2,6 +2,8 @@ HoustonDeploymentInfo = provider(
     "Provides info for deployment generation",
     fields = [
         "launch_files",
+        # Python modules (e.g. generated ones) importable from launch files.
+        "launch_py_files",
         # Serves to check that all process definitions exist within a set of known binaries.
         "executable_files",
         "params_files",
@@ -35,6 +37,11 @@ def _ros2_deployment_impl(ctx):
     if ctx.attr.parameters != None:
         params_files = [param[DefaultInfo].files for param in ctx.attr.parameters]
 
+    launch_py_files = [
+        depset([f for f in target[DefaultInfo].files.to_list() if f.extension == "py"])
+        for target in ctx.attr.data
+    ]
+
     executable_files = []
     if ctx.attr.nodes != None:
         for node in ctx.attr.nodes:
@@ -54,6 +61,12 @@ def _ros2_deployment_impl(ctx):
             launch_files = depset(
                 transitive = launch_file + [
                     dep[HoustonDeploymentInfo].launch_files
+                    for dep in ctx.attr.deps
+                ],
+            ),
+            launch_py_files = depset(
+                transitive = launch_py_files + [
+                    dep[HoustonDeploymentInfo].launch_py_files
                     for dep in ctx.attr.deps
                 ],
             ),
@@ -88,6 +101,8 @@ ros2_deployment = rule(
         ),
         "data": attr.label_list(
             allow_files = True,
+            doc = "Runtime data. Any .py files here (e.g. generated modules) " +
+                  "are also importable from launch files.",
         ),
     },
     implementation = _ros2_deployment_impl,
@@ -97,6 +112,7 @@ ros2_deployment = rule(
 def _merge_houston_deployment_infos(infos):
     return HoustonDeploymentInfo(
         launch_files = depset(transitive = [info.launch_files for info in infos]),
+        launch_py_files = depset(transitive = [info.launch_py_files for info in infos]),
         executable_files = depset(transitive = [info.executable_files for info in infos]),
         params_files = depset(transitive = [info.params_files for info in infos]),
     )
@@ -134,9 +150,14 @@ def _ros2_launch_impl(ctx):
     generator_args.add(merged_params_file.path, format = "--merged_params_exec_path=%s")
     generator_args.add(merged_params_file.short_path, format = "--merged_params_root_path=%s")
     generator_args.add(ground_control_config_file, format = "--groundcontrol_config=%s")
+    generator_args.add(ctx.bin_dir.path, format = "--python_path=%s")
 
     ctx.actions.run(
-        inputs = depset(transitive = [merged_infos.launch_files, merged_infos.params_files]),
+        inputs = depset(transitive = [
+            merged_infos.launch_files,
+            merged_infos.launch_py_files,
+            merged_infos.params_files,
+        ]),
         outputs = [merged_params_file, ground_control_config_file],
         executable = ctx.executable._generator,
         arguments = [generator_args],

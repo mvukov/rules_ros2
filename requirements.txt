@@ -1,14 +1,12 @@
+argcomplete  # Only used by ros2topic.
 catkin_pkg
-coverage
 empy==3.3.*
 lark-parser
-numpy~=1.23
+numpy~=1.26
 packaging
 psutil
-pytest
-pytest-cov
+pytest~=8.4
+pytest-bazel~=1.0
 pyyaml
-types-pkg-resources==0.1.3
-
 deepmerge
 toml

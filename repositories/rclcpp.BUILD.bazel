@@ -9,6 +9,10 @@ load(
     "@com_github_mvukov_rules_ros2//repositories:rclcpp_interfaces.bzl",
     "rclcpp_interfaces",
 )
+load(
+    "@com_github_mvukov_rules_ros2//repositories:version_header.bzl",
+    "ament_version_header",
+)
 load("@com_github_mvukov_rules_ros2//ros2:cc_defs.bzl", "ros2_cpp_library")
 load("@rules_python//python:defs.bzl", "py_binary")
 load("@rules_ros2_pip_deps//:requirements.bzl", "requirement")
@@ -59,15 +63,36 @@ rclcpp_interfaces(
     traits_template = "rclcpp/resource/interface_traits.hpp.em",
 )
 
+ament_version_header(
+    name = "rclcpp_version_h",
+    out = "rclcpp/include/rclcpp/version.h",
+    package_xml = "rclcpp/package.xml",
+)
+
+_TYPE_ADAPTER_HDR = "rclcpp/include/rclcpp/type_adapter.hpp"
+
+# Header-only, standalone: lets e.g. proto converter libraries specialize
+# rclcpp::TypeAdapter without depending on the whole rclcpp.
+ros2_cpp_library(
+    name = "type_adapter",
+    hdrs = [_TYPE_ADAPTER_HDR],
+    includes = ["rclcpp/include"],
+    visibility = ["//visibility:public"],
+)
+
 ros2_cpp_library(
     name = "rclcpp",
     srcs = glob([
         "rclcpp/src/**/*.cpp",
         "rclcpp/src/**/*.hpp",
     ]),
-    hdrs = glob(["rclcpp/include/**/*.hpp"]) + [
+    hdrs = glob(
+        ["rclcpp/include/**/*.hpp"],
+        exclude = [_TYPE_ADAPTER_HDR],
+    ) + [
         ":logging_macros",
         ":rclcpp_interfaces",
+        ":rclcpp_version_h",
     ],
     copts = ["-w"],
     includes = [
@@ -76,6 +101,7 @@ ros2_cpp_library(
     ],
     visibility = ["//visibility:public"],
     deps = [
+        ":type_adapter",
         "@ros2_ament_index//:ament_index_cpp",
         "@ros2_libstatistics_collector//:libstatistics_collector",
         "@ros2_rcl//:rcl",
