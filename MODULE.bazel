@@ -80,24 +80,29 @@ rust.toolchain(
 crate = use_extension("@rules_rust//crate_universe:extensions.bzl", "crate")
 crate.spec(
     package = "ament_rs",
+    repositories = ["rules_ros2_crate_index"],
     version = "0.3",
 )
 crate.spec(
     package = "async-std",
+    repositories = ["rules_ros2_crate_index"],
     version = "1.13",
 )
 crate.spec(
     package = "async-stream",
+    repositories = ["rules_ros2_crate_index"],
     version = "0.3.6",
 )
 crate.spec(
     package = "cfg-if",
+    repositories = ["rules_ros2_crate_index"],
     version = "1.0.0",
 )
 
 # rclrs requests "0.3", but it uses UnboundedReceiver::try_recv, available since 0.3.31.
 crate.spec(
     package = "futures",
+    repositories = ["rules_ros2_crate_index"],
     version = "0.3.31",
 )
 crate.spec(
@@ -106,45 +111,54 @@ crate.spec(
         "std",
     ],
     package = "futures-lite",
+    repositories = ["rules_ros2_crate_index"],
     version = "2.6",
 )
 crate.spec(
     package = "libloading",
+    repositories = ["rules_ros2_crate_index"],
     version = "0.8",
 )
 crate.spec(
     features = ["derive"],
     package = "serde",
+    repositories = ["rules_ros2_crate_index"],
     version = "1",
 )
 crate.spec(
     package = "serde-big-array",
+    repositories = ["rules_ros2_crate_index"],
     version = "0.5.1",
 )
 
 # Not used by rclrs, used for testing.
 crate.spec(
     package = "serde_json",
+    repositories = ["rules_ros2_crate_index"],
     version = "1",
 )
 
 # Not used by rclrs, but handy to have.
 crate.spec(
     package = "signal-hook",
+    repositories = ["rules_ros2_crate_index"],
     version = "0.3",
 )
 crate.spec(
     features = ["sync"],
     package = "tokio",
+    repositories = ["rules_ros2_crate_index"],
     version = "1",
 )
 crate.spec(
     package = "tokio-stream",
+    repositories = ["rules_ros2_crate_index"],
     version = "0.1",
 )
 crate.spec(
     features = ["v4"],
     package = "uuid",
+    repositories = ["rules_ros2_crate_index"],
     version = "1",
 )
 crate.from_cargo(
@@ -153,7 +167,136 @@ crate.from_cargo(
     # Required by rules_rust for crate indexes of non-root modules.
     lockfile = "//repositories/rust:Cargo.Bazel.lock",
 )
-use_repo(crate, "rules_ros2_crate_index")
+
+# Crates used by ground_control, see //third_party/ground_control.
+crate.spec(
+    default_features = False,
+    features = [
+        "clock",
+        "std",
+    ],
+    package = "chrono",
+    repositories = ["ground_control_crate_index"],
+    version = "0.4",
+)
+crate.spec(
+    features = ["derive"],
+    package = "clap",
+    repositories = ["ground_control_crate_index"],
+    version = "4.1.8",
+)
+crate.spec(
+    default_features = False,
+    package = "color-eyre",
+    repositories = ["ground_control_crate_index"],
+    version = "0.6.2",
+)
+crate.spec(
+    features = ["with-tokio"],
+    package = "command-group",
+    repositories = ["ground_control_crate_index"],
+    version = "2.0.0",
+)
+crate.spec(
+    default_features = False,
+    features = ["ansi-parsing"],
+    package = "console",
+    repositories = ["ground_control_crate_index"],
+    version = "0.15.2",
+)
+crate.spec(
+    package = "hostname",
+    repositories = ["ground_control_crate_index"],
+    version = "0.3",
+)
+crate.spec(
+    default_features = False,
+    features = ["signal"],
+    package = "nix",
+    repositories = ["ground_control_crate_index"],
+    version = "0.26.1",
+)
+crate.spec(
+    package = "once_cell",
+    repositories = ["ground_control_crate_index"],
+    version = "1.16.0",
+)
+crate.spec(
+    package = "regex",
+    repositories = ["ground_control_crate_index"],
+    version = "1.6.0",
+)
+crate.spec(
+    features = ["derive"],
+    package = "serde",
+    repositories = ["ground_control_crate_index"],
+    version = "1.0.126",
+)
+crate.spec(
+    package = "thiserror",
+    repositories = ["ground_control_crate_index"],
+    version = "1.0",
+)
+crate.spec(
+    features = [
+        "formatting",
+        "macros",
+    ],
+    package = "time",
+    repositories = ["ground_control_crate_index"],
+    version = "0.3.17",
+)
+crate.spec(
+    features = [
+        "fs",
+        "macros",
+        "process",
+        "rt-multi-thread",
+        "signal",
+        "sync",
+    ],
+    package = "tokio",
+    repositories = ["ground_control_crate_index"],
+    version = "1.26.0",
+)
+crate.spec(
+    package = "toml",
+    repositories = ["ground_control_crate_index"],
+    version = "0.5",
+)
+crate.spec(
+    package = "tracing",
+    repositories = ["ground_control_crate_index"],
+    version = "0.1",
+)
+crate.spec(
+    package = "tracing-appender",
+    repositories = ["ground_control_crate_index"],
+    version = "0.2",
+)
+crate.spec(
+    default_features = False,
+    features = [
+        "env-filter",
+        "fmt",
+        "std",
+    ],
+    package = "tracing-subscriber",
+    repositories = ["ground_control_crate_index"],
+    version = "0.3",
+)
+crate.spec(
+    package = "users",
+    repositories = ["ground_control_crate_index"],
+    version = "0.11.0",
+)
+crate.from_cargo(
+    name = "ground_control_crate_index",
+    cargo_lockfile = "//third_party/ground_control:Cargo.lock",
+    # Required by rules_rust for crate indexes of non-root modules.
+    lockfile = "//third_party/ground_control:Cargo.Bazel.lock",
+)
+use_repo(crate, "ground_control_crate_index", "rules_ros2_crate_index")
 
 rules_ros2_non_module_deps = use_extension("//ros2:extensions.bzl", "non_module_deps")
 use_repo(
