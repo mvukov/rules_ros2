@@ -1,10 +1,15 @@
+"""Generates a ground_control config and a merged parameters file.
+
+Runs at build time (in the exec configuration) on launch specs produced by
+the ros2_launch rule, see houston.bzl.
+"""
 import argparse
-import collections
 import dataclasses
 import importlib.util
+import inspect
+import json
 import os
 import pathlib
-import sys
 
 import deepmerge
 import toml
@@ -12,28 +17,32 @@ import yaml
 
 from ros2.houston import entity
 
+LAUNCH_FUNCTION_NAME = 'generate_launch_description'
+
 
 def flatten(src: entity.Deployment) -> entity.Deployment:
+    """Flattens nested deployments, keeping the order of entities."""
     dst_entities: list[entity.Entity] = []
-    src_entities: collections.deque[entity.Entity] = collections.deque(
-        src.entities)
-    while src_entities:
-        src_entity = src_entities.pop()
-        match src_entity:
+
+    def visit(current_entity: entity.Entity):
+        match current_entity:
             case entity.Deployment(entities):
-                for current_entity in entities:
-                    src_entities.appendleft(current_entity)
-            case entity.EnvironmentVariable() | entity.RosNode(
-            ) | entity.Process() | entity.ParametersFile():
-                dst_entities.append(src_entity)
+                for child in entities:
+                    visit(child)
+            case entity.EnvironmentVariable() | entity.Process(
+            ) | entity.ParametersFile():
+                dst_entities.append(current_entity)
             case _:
-                raise TypeError(
-                    f'Got unsupported entity of type {type(entity)}: {entity}')
+                raise TypeError(f'Got unsupported entity of type '
+                                f'{type(current_entity)}: {current_entity}')
+
+    visit(src)
     return entity.Deployment(dst_entities)
 
 
 def validate(deployment: entity.Deployment,
              executable_paths: list[pathlib.Path]):
+    process_names: set[str] = set()
     for current_entity in deployment.entities:
         match current_entity:
             case entity.EnvironmentVariable():
@@ -41,13 +50,18 @@ def validate(deployment: entity.Deployment,
                     raise ValueError(
                         'Environment variable name must not be empty')
 
-            case entity.Process() | entity.RosNode():
+            case entity.Process():
+                kind = type(current_entity).__name__
                 if not current_entity.name:
-                    raise ValueError('RosNode name must not be empty')
+                    raise ValueError(f'{kind} name must not be empty')
+                if current_entity.name in process_names:
+                    raise ValueError(
+                        f'{kind} name {current_entity.name} is not unique')
+                process_names.add(current_entity.name)
                 if pathlib.Path(
                         current_entity.executable) not in executable_paths:
                     raise ValueError(
-                        f'Process {current_entity.name} executable '
+                        f'{kind} {current_entity.name} executable '
                         f'{current_entity.executable} is '
                         f'not in the list of known nodes {executable_paths}')
 
@@ -64,6 +78,7 @@ PROTECTED_ENV_VARS = ['ROS_HOME', 'ROS_LOG_DIR']
 
 
 def collect_env(deployment: entity.Deployment) -> dict[str, str]:
+    """Collects env vars, later definitions override earlier ones."""
     env: dict[str, str] = {}
     for current_entity in deployment.entities:
         match current_entity:
@@ -80,6 +95,7 @@ def collect_env(deployment: entity.Deployment) -> dict[str, str]:
 
 
 def collect_parameters(deployment: entity.Deployment, dst: pathlib.Path):
+    """Merges parameter files, later files override earlier ones."""
     params_files: list[pathlib.Path] = []
     for current_entity in deployment.entities:
         match current_entity:
@@ -87,13 +103,6 @@ def collect_parameters(deployment: entity.Deployment, dst: pathlib.Path):
                 params_files.append(pathlib.Path(current_entity.path))
             case _:
                 pass
-
-    if not params_files:
-        return
-
-    params_files = params_files[::-1]
-    with open(params_files[0], encoding='utf-8') as stream:
-        merged_params = yaml.load(stream, yaml.SafeLoader)
 
     merger = deepmerge.Merger(
         [
@@ -106,11 +115,12 @@ def collect_parameters(deployment: entity.Deployment, dst: pathlib.Path):
         ['override'],  # Strategies in the case where the types conflict.
     )
 
-    if len(params_files) > 1:
-        for params_file in params_files[1:]:
-            with open(params_file, encoding='utf-8') as stream:
-                merged_params = merger.merge(merged_params,
-                                             yaml.load(stream, yaml.FullLoader))
+    merged_params = {}
+    for params_file in params_files:
+        with open(params_file, encoding='utf-8') as stream:
+            params = yaml.load(stream, yaml.SafeLoader)
+        if params:
+            merged_params = merger.merge(merged_params, params)
 
     with open(dst, 'w', encoding='utf-8') as stream:
         yaml.dump(merged_params, stream)
@@ -136,7 +146,7 @@ def create_process_process_config(process: entity.Process,
     args = args if args is not None else []
     return ProcessConfig(name=process.name,
                          run=CommandConfig(only_env=only_env,
-                                           program=process.executable,
+                                           program=str(process.executable),
                                            args=args),
                          stop='SIGINT')
 
@@ -145,21 +155,21 @@ def create_ros_node_process_config(node: entity.RosNode,
                                    merged_params_file: pathlib.Path,
                                    only_env: list[str] | None) -> ProcessConfig:
     args = ['--ros-args', '-r', f'__node:={node.name}']
-    args.extend(['--params-file', merged_params_file])
+    args.extend(['--params-file', str(merged_params_file)])
 
     if node.remappings is not None:
         for src, dst in node.remappings:
             args.extend(['-r', f'{src}:={dst}'])
 
-    if node.ros_arguments is not None and node.ros_arguments:
+    if node.ros_arguments:
         args.extend(node.ros_arguments)
-    if node.arguments is not None and node.arguments:
+    if node.arguments:
         args.append('--')
         args.extend(node.arguments)
 
     return ProcessConfig(name=node.name,
                          run=CommandConfig(only_env=only_env,
-                                           program=node.executable,
+                                           program=str(node.executable),
                                            args=args),
                          stop='SIGINT')
 
@@ -192,13 +202,13 @@ def dump_process_configs_to_groundcontrol_processes(
         run = {}
         if cfg.run.only_env is not None:
             run['only-env'] = cfg.run.only_env
-        run['command'] = (
-            f'{cfg.run.program} {" ".join([str(arg) for arg in cfg.run.args])}')
+        # The vector form keeps arguments with spaces intact.
+        run['command'] = [cfg.run.program, *[str(arg) for arg in cfg.run.args]]
 
         result.append({
-            'name': f'{cfg.name}',
+            'name': cfg.name,
             'run': run,
-            'stop': f'{cfg.stop}',
+            'stop': cfg.stop,
         })
     return result
 
@@ -209,8 +219,7 @@ def create_groundcontrol_config(
     merged_params_exec_path: pathlib.Path,
     merged_params_root_path: pathlib.Path,
 ) -> dict:
-    deployment = entity.Deployment(deployments)
-    flattened_deployment = flatten(deployment)
+    flattened_deployment = flatten(entity.Deployment(deployments))
     validate(flattened_deployment, executable_paths)
 
     env = collect_env(flattened_deployment)
@@ -226,37 +235,59 @@ def create_groundcontrol_config(
         'processes':
             dump_process_configs_to_groundcontrol_processes(process_configs),
     }
-    if len(env) > 0:
+    if env:
         config['env'] = env
     return config
 
 
-def generate_groundcontrol_config_file(
-        deployment_specs_files: list[pathlib.Path],
-        merged_params_exec_path: pathlib.Path,
-        merged_params_root_path: pathlib.Path,
-        groundcontrol_config_file: pathlib.Path,
-        executable_paths: pathlib.Path):
-    # TODO(mvukov) All whitelist of env vars.
+def load_launch_description(launch_file: pathlib.Path, args: dict[str, str],
+                            module_name: str) -> entity.Deployment:
+    spec = importlib.util.spec_from_file_location(module_name, launch_file)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f'Failed to load {launch_file}')
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
 
+    generate_launch_description = getattr(module, LAUNCH_FUNCTION_NAME, None)
+    if generate_launch_description is None:
+        raise RuntimeError(
+            f'{launch_file} does not define {LAUNCH_FUNCTION_NAME}')
+
+    if inspect.signature(generate_launch_description).parameters:
+        deployment = generate_launch_description(args)
+    elif args:
+        raise RuntimeError(
+            f'{launch_file}: {LAUNCH_FUNCTION_NAME} takes no arguments, '
+            f'but got launch_file_args {sorted(args)}')
+    else:
+        deployment = generate_launch_description()
+
+    if not isinstance(deployment, entity.Deployment):
+        raise TypeError(f'{launch_file}: {LAUNCH_FUNCTION_NAME} must return '
+                        f'entity.Deployment, got {type(deployment)}')
+    return deployment
+
+
+def load_launch_descriptions(
+        launch_specs: list[pathlib.Path]) -> list[entity.Deployment]:
     deployments: list[entity.Deployment] = []
-    for idx, deployment_specs_file in enumerate(deployment_specs_files):
-        spec = importlib.util.spec_from_file_location(
-            f'deployment_specs_module_{idx}', deployment_specs_file)
-        # spec can be None!
-        module = importlib.util.module_from_spec(spec)
-        try:
-            spec.loader.exec_module(module)
-            create_deployment = getattr(module, 'create_deployment')
-        except (AttributeError, SyntaxError) as ex:
-            raise RuntimeError(
-                f'Failed to process {deployment_specs_file}: {ex}')
-        deployments.append(create_deployment())
+    for idx, launch_spec in enumerate(launch_specs):
+        with open(launch_spec, encoding='utf-8') as stream:
+            spec = json.load(stream)
+        deployments.append(
+            load_launch_description(pathlib.Path(spec['launch_file']),
+                                    spec['args'], f'houston_launch_file_{idx}'))
+    return deployments
 
-    groundcontrol_config = create_groundcontrol_config(deployments,
-                                                       executable_paths,
-                                                       merged_params_exec_path,
-                                                       merged_params_root_path)
+
+def generate_groundcontrol_config_file(launch_specs: list[pathlib.Path],
+                                       merged_params_exec_path: pathlib.Path,
+                                       merged_params_root_path: pathlib.Path,
+                                       groundcontrol_config_file: pathlib.Path,
+                                       executable_paths: list[pathlib.Path]):
+    groundcontrol_config = create_groundcontrol_config(
+        load_launch_descriptions(launch_specs), executable_paths,
+        merged_params_exec_path, merged_params_root_path)
 
     with open(groundcontrol_config_file, 'w', encoding='utf-8') as stream:
         toml.dump(groundcontrol_config,
@@ -264,12 +295,12 @@ def generate_groundcontrol_config_file(
                   encoder=toml.TomlPreserveInlineDictEncoder())
 
 
-if __name__ == '__main__':
+def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--deployment_specs',
+    parser.add_argument('--launch_specs',
                         nargs='+',
                         type=pathlib.Path,
-                        required=True)
+                        default=[])
     parser.add_argument('--merged_params_exec_path',
                         type=pathlib.Path,
                         required=True)
@@ -279,20 +310,18 @@ if __name__ == '__main__':
     parser.add_argument('--groundcontrol_config',
                         type=pathlib.Path,
                         required=True)
-    parser.add_argument('--python_path',
-                        action='append',
-                        default=[],
-                        help='Extra import roots for launch files.')
     parser.add_argument('--executable_paths',
                         nargs='+',
                         type=pathlib.Path,
-                        required=True)
+                        default=[])
     args = parser.parse_args()
-    # The execroot holds the source files, the extra roots hold generated ones.
-    sys.path[1:1] = [os.getcwd(), *args.python_path]
 
-    generate_groundcontrol_config_file(args.deployment_specs,
+    generate_groundcontrol_config_file(args.launch_specs,
                                        args.merged_params_exec_path,
                                        args.merged_params_root_path,
                                        args.groundcontrol_config,
                                        args.executable_paths)
+
+
+if __name__ == '__main__':
+    main()

@@ -1,0 +1,13 @@
+load("@rules_ros2_pip_deps//:requirements.bzl", "requirement")
+load("//ros2:py_defs.bzl", "pytest_test")
+
+pytest_test(
+    name = "generate_config_tests",
+    srcs = ["tests.py"],
+    deps = [
+        "//ros2/houston",
+        "//ros2/houston:generate_config_lib",
+        requirement("pyyaml"),
+        requirement("toml"),
+    ],
+)

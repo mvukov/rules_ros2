@@ -1,7 +1,7 @@
 from ros2.houston import entity
 
 
-def create_deployment() -> entity.Deployment:
+def generate_launch_description() -> entity.Deployment:
     return entity.Deployment([
         entity.ParametersFile(path='chatter/params.yaml'),
         entity.EnvironmentVariable(name='foo', value='bar'),

@@ -89,7 +89,6 @@ expand_template(
         "{roudi_path}": "$(rootpath @iceoryx//:iox_roudi)",
     },
     template = "roudi.py.tpl",
-    visibility = ["//zero_copy/houston:__pkg__"],
 )
 
 py_library(

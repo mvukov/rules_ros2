@@ -1,18 +1,17 @@
-import zero_copy.roudi  # This is an auto-generated file, see BUILD.bazel file.
-
 from ros2.houston import entity
 
 
-def create_deployment() -> entity.Deployment:
+def generate_launch_description(args: dict[str, str]) -> entity.Deployment:
     return entity.Deployment([
         entity.EnvironmentVariable(name='ROS_DISABLE_LOANED_MESSAGES',
                                    value='0'),
         entity.EnvironmentVariable(name='CYCLONEDDS_URI',
-                                   value='zero_copy/cyclonedds.xml'),
+                                   value=args['cyclonedds_uri']),
+        # RouDi must be started first and torn down last.
         entity.Process(
             name='iceoryx_roudi',
-            executable=zero_copy.roudi.ROUDI_PATH,
-            arguments=['-c', 'zero_copy/roudi.toml'],
+            executable=args['roudi'],
+            arguments=['-c', args['roudi_config']],
         ),
         entity.RosNode(name='talker', executable='zero_copy/talker'),
         entity.RosNode(name='listener', executable='zero_copy/listener'),

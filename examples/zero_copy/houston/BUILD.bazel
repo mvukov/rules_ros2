@@ -1,22 +1,21 @@
-load("@com_github_mvukov_rules_ros2//ros2/houston:houston.bzl", "ros2_deployment", "ros2_launch")
+load("@com_github_mvukov_rules_ros2//ros2/houston:houston.bzl", "ros2_launch")
 
-ros2_deployment(
-    name = "zero_copy",
+ros2_launch(
+    name = "zero_copy_houston",
     data = [
         "//zero_copy:cyclonedds.xml",
         "//zero_copy:roudi.toml",
-        "//zero_copy:roudi_py",
     ],
     launch_file = "zero_copy.py",
+    launch_file_args = {
+        "cyclonedds_uri": "$(rootpath //zero_copy:cyclonedds.xml)",
+        "roudi": "$(rootpath @iceoryx//:iox_roudi)",
+        "roudi_config": "$(rootpath //zero_copy:roudi.toml)",
+    },
     nodes = [
         "@iceoryx//:iox_roudi",
         "//zero_copy:listener",
         "//zero_copy:talker",
     ],
     parameters = ["zero_copy_params.yaml"],
-)
-
-ros2_launch(
-    name = "zero_copy_houston",
-    deps = [":zero_copy"],
 )
