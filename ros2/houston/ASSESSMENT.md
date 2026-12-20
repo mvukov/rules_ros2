@@ -89,12 +89,33 @@ Expected usage: nominal parameter files per node or per small launch, plus
 separate files for integration tests. A robot-wide file can't be reused in a
 launch that runs only some of its nodes.
 
-### 5. Runtime arguments are silently dropped (verified)
+### 5. Runtime arguments are silently dropped (verified, resolved)
 
-`launch.sh.tpl` is just `exec ground_control config`, with no `"$@"`. Users
-coming from `ros2 launch` will try `bazel run //x -- use_sim_time:=true` and
-see no error and no effect. Either reject extra arguments with a clear
-message or define what they mean.
+`launch.sh.tpl` was `exec ground_control config`, with no `"$@"`, so
+`bazel run //x -- use_sim_time:=true` had no error and no effect.
+
+**Decision:** there are no ROS-style launch arguments. Variants are build-time
+targets: a dep plus parameter files, composition, or the same `launch_desc`
+with different `launch_desc_args`. Parameters are passed primarily via files.
+`RosNode` deliberately has no inline parameters, which are a source of
+confusion and bugs.
+
+The launcher forwards arguments to ground_control, which accepts:
+
+- `--check`: validates the config without starting processes.
+- `--override-params-file <absolute path>`, repeatable: for values that are
+  only known at deploy time, e.g. an external config directory with no
+  default in any parameter file. Houston marks ROS nodes with
+  `ros-node = true` in the generated config (`ros_config.rs`).
+  ground_control appends `--ros-args --params-file <path>` to every ROS
+  node's command, so the override takes precedence over the merged file.
+  The path must be absolute and exist.
+
+Anything else fails with clap's "unexpected argument" error.
+
+Remaining risk: override files bypass the build-time parameter cross-check
+(#4). Typos and keys for nodes that aren't launched are silently ignored by
+rcl. This is a deliberate escape hatch.
 
 ## High: works under `bazel run`, breaks elsewhere
 
@@ -225,4 +246,3 @@ A must resolve such conflicts itself.
 ## Suggested priorities
 
 1. #6 (working directory): a small launcher change, and it unblocks packaging.
-2. #5: reject runtime arguments.

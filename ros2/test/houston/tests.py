@@ -411,6 +411,7 @@ class TestGroundControlConfig:
                         ],
                     },
                     'stop': 'SIGINT',
+                    'ros-node': True,
                 },
             ],
         }

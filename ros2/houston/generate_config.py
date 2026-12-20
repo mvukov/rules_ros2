@@ -248,6 +248,7 @@ class ProcessConfig:
     name: str
     run: CommandConfig
     stop: str
+    ros_node: bool = False
 
 
 def create_process_process_config(process: entity.Process,
@@ -284,7 +285,8 @@ def create_ros_node_process_config(node: entity.RosNode,
                          run=CommandConfig(only_env=only_env,
                                            program=str(node.executable),
                                            args=args),
-                         stop='SIGINT')
+                         stop='SIGINT',
+                         ros_node=True)
 
 
 def collect_process_configs(
@@ -318,11 +320,14 @@ def dump_process_configs_to_groundcontrol_processes(
         # The vector form keeps arguments with spaces intact.
         run['command'] = [cfg.run.program, *[str(arg) for arg in cfg.run.args]]
 
-        result.append({
+        process = {
             'name': cfg.name,
             'run': run,
             'stop': cfg.stop,
-        })
+        }
+        if cfg.ros_node:
+            process['ros-node'] = True
+        result.append(process)
     return result
 
 
