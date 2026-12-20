@@ -18,11 +18,14 @@ use std::path::PathBuf;
 
 use clap::Parser;
 use color_eyre::eyre::{self, WrapErr};
-use groundcontrol::config::Config;
 use tokio::{
     signal::unix::{signal, SignalKind},
     sync::mpsc,
 };
+
+mod ros_config;
+
+use ros_config::RosConfig;
 
 #[derive(Parser)]
 #[clap(about, long_about = None)]
@@ -32,7 +35,33 @@ struct Cli {
     #[clap(long)]
     check: bool,
 
+    /// Absolute path of a ROS parameters file to apply to all ROS nodes,
+    /// after their own parameters. May be repeated; later files take
+    /// precedence.
+    #[clap(long)]
+    override_params_file: Vec<PathBuf>,
+
     config_file: String,
+}
+
+/// Checks that the override parameters files are absolute paths of
+/// existing files.
+fn check_override_params_files(override_params_files: &[PathBuf]) -> eyre::Result<()> {
+    for params_file in override_params_files {
+        if !params_file.is_absolute() {
+            return Err(eyre::eyre!(
+                "--override-params-file must be an absolute path, got {}",
+                params_file.display()
+            ));
+        }
+        if !params_file.is_file() {
+            return Err(eyre::eyre!(
+                "--override-params-file {} does not exist",
+                params_file.display()
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// Gets the ROS_HOME directory path.
@@ -122,7 +151,10 @@ async fn main() -> eyre::Result<()> {
     let config_file = tokio::fs::read_to_string(cli.config_file)
         .await
         .wrap_err("Failed to read config file")?;
-    let config: Config = toml::from_str(&config_file).wrap_err("Failed to parse config file")?;
+    let ros_config: RosConfig =
+        toml::from_str(&config_file).wrap_err("Failed to parse config file")?;
+    check_override_params_files(&cli.override_params_file)?;
+    let config = ros_config.into_config(&cli.override_params_file);
 
     // We're done if this was only a config file check.
     if cli.check {

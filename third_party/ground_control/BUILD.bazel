@@ -1,4 +1,4 @@
-load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library")
+load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
 
 rust_library(
     name = "groundcontrol",
@@ -28,7 +28,10 @@ rust_library(
 
 rust_binary(
     name = "ground_control",
-    srcs = ["main.rs"],
+    srcs = [
+        "main.rs",
+        "ros_config.rs",
+    ],
     visibility = ["//visibility:public"],
     deps = [
         ":groundcontrol",
@@ -36,10 +39,16 @@ rust_binary(
         "@ground_control_crate_index//:clap",
         "@ground_control_crate_index//:color-eyre",
         "@ground_control_crate_index//:hostname",
+        "@ground_control_crate_index//:serde",
         "@ground_control_crate_index//:tokio",
         "@ground_control_crate_index//:toml",
         "@ground_control_crate_index//:tracing",
         "@ground_control_crate_index//:tracing-appender",
         "@ground_control_crate_index//:tracing-subscriber",
     ],
+)
+
+rust_test(
+    name = "ground_control_tests",
+    crate = ":ground_control",
 )
