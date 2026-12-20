@@ -52,3 +52,9 @@ rust_test(
     name = "ground_control_tests",
     crate = ":ground_control",
 )
+
+rust_test(
+    name = "groundcontrol_tests",
+    crate = ":groundcontrol",
+    deps = ["@ground_control_crate_index//:toml"],
+)

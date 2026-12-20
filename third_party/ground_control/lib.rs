@@ -117,12 +117,20 @@ pub async fn run(config: Config, mut shutdown: mpsc::UnboundedReceiver<()>) -> R
         let _ = external_shutdown_sender.send(ShutdownReason::GracefulShutdown);
     });
 
-    tracing::info!("Startup phase completed; waiting for shutdown signal or any process to exit.");
-
-    let shutdown_reason = shutdown_receiver
-        .recv()
-        .await
-        .expect("All shutdown senders closed without sending a shutdown signal.");
+    // Without daemon processes there is nothing to wait for: only one-shot
+    // processes were run, so shut down right away.
+    let shutdown_reason = if running.iter().any(Process::is_daemon) {
+        tracing::info!(
+            "Startup phase completed; waiting for shutdown signal or any process to exit."
+        );
+        shutdown_receiver
+            .recv()
+            .await
+            .expect("All shutdown senders closed without sending a shutdown signal.")
+    } else {
+        tracing::info!("Startup phase completed; there are no daemon processes to wait for.");
+        ShutdownReason::GracefulShutdown
+    };
 
     // Either one process exited or we received a stop signal; stop all
     // of the processes in the *reverse* order in which they were
@@ -144,5 +152,35 @@ pub async fn run(config: Config, mut shutdown: mpsc::UnboundedReceiver<()>) -> R
     match shutdown_reason {
         ShutdownReason::GracefulShutdown | ShutdownReason::DaemonExited => Ok(()),
         ShutdownReason::DaemonFailed => Err(Error::AbnormalShutdown),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::{CommandConfig, ProcessConfig, StopMechanism};
+
+    #[tokio::test]
+    async fn test_given_only_oneshot_processes_when_run_expect_clean_exit() {
+        let config = Config {
+            suppress_timestamps: false,
+            env: Default::default(),
+            processes: vec![ProcessConfig {
+                name: "setup".to_string(),
+                pre: Some(CommandConfig {
+                    user: None,
+                    only_env: None,
+                    program: "true".to_string(),
+                    args: vec![],
+                }),
+                run: None,
+                stop: StopMechanism::default(),
+                post: None,
+            }],
+        };
+        // Keep the sender alive: the test must not rely on a shutdown signal.
+        let (_shutdown_sender, shutdown_receiver) = mpsc::unbounded_channel();
+
+        assert!(run(config, shutdown_receiver).await.is_ok());
     }
 }

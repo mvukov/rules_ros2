@@ -46,6 +46,11 @@ struct RosProcessConfig {
 }
 
 impl RosConfig {
+    /// Whether any processes are defined.
+    pub(crate) fn has_processes(&self) -> bool {
+        !self.processes.is_empty()
+    }
+
     /// Converts to a Ground Control configuration.
     ///
     /// Each override parameters file is appended to the commands (`pre`
@@ -225,6 +230,16 @@ mod tests {
         assert!(calibration.run.is_none());
         assert_eq!(pre_args(&config, "calibration"), ["--ros-args"]);
         assert!(process(&config, "talker").pre.is_none());
+    }
+
+    #[test]
+    fn test_given_no_processes_when_parsed_expect_no_processes() {
+        let ros_config: RosConfig = toml::from_str("processes = []\n\n[env]\nfoo = \"bar\"\n")
+            .expect("config should parse");
+        assert!(!ros_config.has_processes());
+
+        let ros_config: RosConfig = toml::from_str(CONFIG).expect("config should parse");
+        assert!(ros_config.has_processes());
     }
 
     #[test]

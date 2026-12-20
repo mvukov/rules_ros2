@@ -81,6 +81,11 @@ pub(crate) async fn start_process(
 }
 
 impl Process {
+    /// Whether this is a daemon process (one with a `run` command).
+    pub(crate) fn is_daemon(&self) -> bool {
+        matches!(self.handle, ProcessHandle::Daemon(..))
+    }
+
     /// Stops the process: executes the `stop` command/signal if this is
     /// a daemon process; waits for the process to exit; runs the `post`
     /// command (if present).

@@ -153,6 +153,14 @@ async fn main() -> eyre::Result<()> {
         .wrap_err("Failed to read config file")?;
     let ros_config: RosConfig =
         toml::from_str(&config_file).wrap_err("Failed to parse config file")?;
+
+    // There is nothing to launch, e.g. a launch with only environment
+    // variables or parameters.
+    if !ros_config.has_processes() {
+        println!("There are no processes to launch; exiting.");
+        return Ok(());
+    }
+
     check_override_params_files(&cli.override_params_file)?;
     let config = ros_config.into_config(&cli.override_params_file);
 
