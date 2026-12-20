@@ -131,6 +131,36 @@ class TestCollectParameters:
             },
         }
 
+    def test_given_upper_level_list_when_merged_expect_list_overridden(
+            self, tmp_path):
+        base = _write(
+            tmp_path / 'base.yaml', """\
+            talker:
+              ros__parameters:
+                topics: [a, b]
+            """)
+        override = _write(
+            tmp_path / 'override.yaml', """\
+            talker:
+              ros__parameters:
+                topics: [c]
+            """)
+        dst = tmp_path / 'merged.yaml'
+
+        generate_config.collect_parameters(
+            entity.LaunchDescription([
+                entity.ParametersFile(path=base),
+                entity.ParametersFile(path=override),
+            ]), dst)
+
+        assert yaml.safe_load(dst.read_text(encoding='utf-8')) == {
+            'talker': {
+                'ros__parameters': {
+                    'topics': ['c']
+                }
+            }
+        }
+
     def test_given_no_params_when_merged_expect_empty_file(self, tmp_path):
         dst = tmp_path / 'merged.yaml'
         generate_config.collect_parameters(entity.LaunchDescription([]), dst)

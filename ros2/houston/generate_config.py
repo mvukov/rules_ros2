@@ -111,13 +111,10 @@ def collect_parameters(launch_desc: entity.LaunchDescription,
             case _:
                 pass
 
+    # Only dicts are merged recursively. Everything else, including lists,
+    # is overridden as a whole, as in ROS parameter files.
     merger = deepmerge.Merger(
-        [
-            # Defines type-wise strategies.
-            (list, 'append_unique'),
-            (dict, 'merge'),
-            (set, 'union'),
-        ],
+        [(dict, 'merge')],
         ['override'],  # Fallback strategies, applied to all other types.
         ['override'],  # Strategies in the case where the types conflict.
     )

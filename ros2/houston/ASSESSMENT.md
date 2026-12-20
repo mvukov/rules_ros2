@@ -52,12 +52,14 @@ entity.EnvironmentVariable(name='ROS_DOMAIN_ID', passthrough=True)
 - `ROS_HOME`, `ROS_LOG_DIR` and `PATH` are always passed, so declaring them as
   passthrough is an error.
 
-### 3. List parameters append instead of replace
+### 3. List parameters append instead of replace (resolved)
 
-The deepmerge strategy for lists is `append_unique`. If the base sets
-`topics: [a, b]` and the override sets `topics: [c]`, the result is
-`[a, b, c]`. `ros2 launch` and ROS parameter-file semantics replace the whole
-value. Overriding works for scalars, so users will assume it works for lists.
+The deepmerge strategy for lists was `append_unique`. If the base set
+`topics: [a, b]` and the override set `topics: [c]`, the result was
+`[a, b, c]`, while ROS parameter-file semantics replace the whole value.
+
+**Decision:** lists are overridden. Only dicts merge recursively; lists,
+scalars and type conflicts are replaced by the later definition.
 
 ### 4. Parameter keys merge only when spelled identically
 
@@ -209,5 +211,5 @@ A must resolve such conflicts itself.
 ## Suggested priorities
 
 1. #6 (working directory): a small launcher change, and it unblocks packaging.
-2. #3 and #4 (parameter merge): replace lists and validate keys.
+2. #4 (parameter keys): validate top-level keys.
 3. #5: reject runtime arguments.
