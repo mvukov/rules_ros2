@@ -27,8 +27,14 @@ struct RosProcessConfig {
     /// Name of the process (used in logging/monitoring).
     name: String,
 
-    /// The command to run.
-    run: CommandConfig,
+    /// Optional one-shot command, run to completion before the next
+    /// process is started.
+    #[serde(default)]
+    pre: Option<CommandConfig>,
+
+    /// Optional daemon command; its exit stops all processes.
+    #[serde(default)]
+    run: Option<CommandConfig>,
 
     /// Mechanism for stopping the process.
     #[serde(default)]
@@ -42,8 +48,9 @@ struct RosProcessConfig {
 impl RosConfig {
     /// Converts to a Ground Control configuration.
     ///
-    /// Each override parameters file is appended to the command of every
-    /// ROS node, in order, as `--ros-args --params-file <path>`. A new
+    /// Each override parameters file is appended to the commands (`pre`
+    /// and `run`) of every ROS node, in order, as
+    /// `--ros-args --params-file <path>`. A new
     /// `--ros-args` section is opened because the command may end with
     /// `-- <user args>`; being last, the overrides take precedence over
     /// the parameters files that precede them.
@@ -52,20 +59,24 @@ impl RosConfig {
             .processes
             .into_iter()
             .map(|process| {
-                let mut run = process.run;
-                if process.ros_node {
-                    for params_file in override_params_files {
-                        run.args.extend([
-                            "--ros-args".to_string(),
-                            "--params-file".to_string(),
-                            params_file.display().to_string(),
-                        ]);
-                    }
-                }
+                let add_overrides = |command: Option<CommandConfig>| {
+                    command.map(|mut command| {
+                        if process.ros_node {
+                            for params_file in override_params_files {
+                                command.args.extend([
+                                    "--ros-args".to_string(),
+                                    "--params-file".to_string(),
+                                    params_file.display().to_string(),
+                                ]);
+                            }
+                        }
+                        command
+                    })
+                };
                 ProcessConfig {
+                    pre: add_overrides(process.pre),
+                    run: add_overrides(process.run),
                     name: process.name,
-                    pre: None,
-                    run: Some(run),
                     stop: process.stop,
                     post: None,
                 }
@@ -103,15 +114,34 @@ mod tests {
         name = "listener"
         ros-node = true
         run = { command = ["listener", "--ros-args", "--", "--verbose"] }
+
+        [[processes]]
+        name = "calibration"
+        ros-node = true
+        pre = { command = ["calibration", "--ros-args"] }
     "#;
 
-    fn args(config: &Config, name: &str) -> Vec<String> {
+    fn process<'a>(config: &'a Config, name: &str) -> &'a ProcessConfig {
         config
             .processes
             .iter()
             .find(|process| process.name == name)
-            .and_then(|process| process.run.clone())
+            .expect("process should exist")
+    }
+
+    fn args(config: &Config, name: &str) -> Vec<String> {
+        process(config, name)
+            .run
+            .clone()
             .expect("process should have a run command")
+            .args
+    }
+
+    fn pre_args(config: &Config, name: &str) -> Vec<String> {
+        process(config, name)
+            .pre
+            .clone()
+            .expect("process should have a pre command")
             .args
     }
 
@@ -127,7 +157,7 @@ mod tests {
                 .iter()
                 .map(|process| process.name.as_str())
                 .collect::<Vec<_>>(),
-            ["roudi", "talker", "listener"]
+            ["roudi", "talker", "listener", "calibration"]
         );
         assert_eq!(args(&config, "roudi"), ["-c", "roudi.toml"]);
         assert_eq!(
@@ -172,6 +202,29 @@ mod tests {
                 "/site/b.yaml",
             ]
         );
+        assert_eq!(
+            pre_args(&config, "calibration"),
+            [
+                "--ros-args",
+                "--ros-args",
+                "--params-file",
+                "/site/a.yaml",
+                "--ros-args",
+                "--params-file",
+                "/site/b.yaml",
+            ]
+        );
+    }
+
+    #[test]
+    fn test_given_oneshot_process_when_converted_expect_pre_command_only() {
+        let ros_config: RosConfig = toml::from_str(CONFIG).expect("config should parse");
+        let config = ros_config.into_config(&[]);
+
+        let calibration = process(&config, "calibration");
+        assert!(calibration.run.is_none());
+        assert_eq!(pre_args(&config, "calibration"), ["--ros-args"]);
+        assert!(process(&config, "talker").pre.is_none());
     }
 
     #[test]
