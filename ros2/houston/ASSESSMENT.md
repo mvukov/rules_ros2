@@ -9,25 +9,24 @@ else comes from reading the code.
 
 ## Critical: wrong behavior with no error
 
-### 1. buildifier silently reorders `deps`, reversing precedence (verified)
+### 1. buildifier silently reorders `deps` (verified, documented)
 
-Composition order comes from the order of `deps`. buildifier, which the repo's
-pre-commit runs, sorts `deps` alphabetically:
+buildifier, which the repo's pre-commit runs, sorts `deps` alphabetically:
 
 ```starlark
 deps = [":zeta_base", ":alpha_override"]  # written
 deps = [":alpha_override", ":zeta_base"]  # after buildifier
 ```
 
-After sorting, the base overrides the override. This hits exactly the
-multi-dep case where order matters, and nothing reports it.
+**Decision:** keep `deps` as-is. Users must not rely on the order of `deps`.
+The guaranteed precedence is: an upper-level target overrides all of its deps.
+If sibling deps set the same parameter or environment variable, resolve it in
+the upper-level target. This is documented in the `ros2_launch` rule and
+`deps` attribute docs in `houston.bzl`.
 
-Fix options, from strongest to weakest:
-
-- Use an attribute name that buildifier doesn't sort, e.g. `launches`.
-- Express precedence through structure, e.g. a single `base`, or
-  `overrides = [...]`.
-- Require a `# do not sort` comment. This is fragile.
+Remaining risk: a sibling conflict that isn't resolved upstream still
+resolves silently in sorted label order. A build-time warning or error for
+conflicting keys between siblings would close this gap.
 
 ### 2. The host environment is wiped except for PATH (verified)
 
@@ -195,12 +194,12 @@ harmless, but the shipped file isn't the file the user wrote.
 
 With A → [B, C], where B and C both depend on D, the order is D, B, C, A.
 Whichever of B and C comes later in A's `deps` wins conflicts between them.
-Combined with #1, that order is effectively alphabetical.
+Per #1, that order is not part of the contract (it's effectively alphabetical):
+A must resolve such conflicts itself.
 
 ## Suggested priorities
 
-1. #1 (buildifier): rename the attribute.
-2. #6 (working directory): a small launcher change, and it unblocks packaging.
-3. #2 (environment): add a passthrough list, or at least document it.
-4. #3 and #4 (parameter merge): replace lists and validate keys.
-5. #5: reject runtime arguments.
+1. #6 (working directory): a small launcher change, and it unblocks packaging.
+2. #2 (environment): add a passthrough list, or at least document it.
+3. #3 and #4 (parameter merge): replace lists and validate keys.
+4. #5: reject runtime arguments.

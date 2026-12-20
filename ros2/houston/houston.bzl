@@ -54,8 +54,9 @@ def _ros2_launch_impl(ctx):
 
     deps_infos = [dep[LaunchInfo] for dep in ctx.attr.deps]
     launch_info = LaunchInfo(
-        # Postorder: deps first (left to right), then this target, so that
-        # the upper-level target has precedence over its deps.
+        # Postorder: deps first, then this target, so that the upper-level
+        # target has precedence over its deps. The relative order of sibling
+        # deps is not part of the contract: buildifier sorts deps lists.
         launch_specs = depset(
             launch_specs,
             transitive = [info.launch_specs for info in deps_infos],
@@ -152,8 +153,10 @@ def _ros2_launch_impl(ctx):
 
 ros2_launch = rule(
     doc = "Defines a ROS 2 launch run by ground_control. Launches compose via deps: " +
-          "deps come first (left to right), then this target's launch description, " +
-          "so this target's parameters and environment variables take precedence.",
+          "deps come first, then this target's launch description, so this target's " +
+          "parameters and environment variables take precedence over those of its deps. " +
+          "Do not rely on the order of deps (buildifier sorts them): if sibling deps " +
+          "set the same parameter or environment variable, resolve it in this target.",
     attrs = {
         "launch_desc": attr.label(
             allow_single_file = [".py"],
@@ -179,7 +182,8 @@ ros2_launch = rule(
         ),
         "deps": attr.label_list(
             providers = [LaunchInfo],
-            doc = "Launches this launch builds upon.",
+            doc = "Launches this launch builds upon. Their order is not significant; " +
+                  "this target takes precedence over all of them.",
         ),
         "_generator": attr.label(
             default = Label("//ros2/houston:generate_config"),
