@@ -184,7 +184,8 @@ phases:
    - A non-zero exit aborts startup: everything already started is stopped
      in reverse order.
    - Override parameters files apply to one-shot ROS nodes too.
-   - A launch needs at least one daemon, otherwise the build fails.
+   - A launch with only one-shots runs them and then exits cleanly:
+     `groundcontrol::run` doesn't wait for a signal when no daemon is running.
    - Startup order is guaranteed only within a launch description and between
      an upper level and its deps, not between sibling deps (#1).
    - TODO: add an integration test. A one-shot should delay the processes
@@ -225,12 +226,15 @@ Redefining a node name fails with "not unique". Users will want "the same
 base, but without node X" or "with roudi config Y", and will have to copy the
 base.
 
-### 12. Fragments can't exist on their own
+### 12. Fragments can't exist on their own (resolved)
 
-The zero-daemon rule means an env-only or params-only reusable target fails
-to build, so `bazel build //...` breaks as soon as someone adds one. The rule
-fits leaf apps but not libraries. Options: a separate non-executable
-`ros2_launch_fragment`, or check only when the target is actually run.
+The zero-process rule meant an env-only or params-only reusable target failed
+to build, so `bazel build //...` broke as soon as someone added one.
+
+**Decision:** a launch without processes is legitimate. The build-time check
+is gone. When the config has no processes, ground_control's `main` prints
+"There are no processes to launch; exiting." right after reading it, and
+exits 0.
 
 ### 13. Any executable from the whole dependency tree can be launched
 

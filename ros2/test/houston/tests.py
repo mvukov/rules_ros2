@@ -489,23 +489,14 @@ class TestGroundControlConfig:
             },
         ]
 
-    def test_given_only_oneshot_processes_when_configured_expect_error(
+    def test_given_no_processes_when_configured_expect_empty_processes(
             self, tmp_path):
-        with pytest.raises(ValueError, match='no daemon processes'):
-            _create_config(tmp_path, [
-                entity.LaunchDescription([
-                    entity.Process(name='setup',
-                                   executable=_TALKER,
-                                   lifecycle=entity.Lifecycle.ONESHOT)
-                ])
-            ])
+        config = _create_config(tmp_path, [
+            entity.LaunchDescription(
+                [entity.EnvironmentVariable(name='foo', value='bar')])
+        ])
 
-    def test_given_no_processes_when_configured_expect_error(self, tmp_path):
-        with pytest.raises(ValueError, match='no daemon processes'):
-            _create_config(tmp_path, [
-                entity.LaunchDescription(
-                    [entity.EnvironmentVariable(name='foo', value='bar')])
-            ])
+        assert config == {'env': {'foo': 'bar'}, 'processes': []}
 
 
 class TestLoadLaunchDescriptions:

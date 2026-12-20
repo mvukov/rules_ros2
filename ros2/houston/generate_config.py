@@ -357,9 +357,6 @@ def create_groundcontrol_config(
     process_configs = collect_process_configs(flattened,
                                               merged_params_root_path,
                                               only_env=only_env)
-    if all(cfg.oneshot for cfg in process_configs):
-        raise ValueError('There are no daemon processes to be launched')
-
     config = {
         'processes':
             dump_process_configs_to_groundcontrol_processes(process_configs),
