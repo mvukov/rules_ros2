@@ -53,6 +53,18 @@ def _create_config(tmp_path: pathlib.Path,
         pathlib.Path('merged_params.yaml'))
 
 
+class TestEnvironmentVariable:
+
+    @pytest.mark.parametrize('value, passthrough', [(None, False),
+                                                    ('bar', True)])
+    def test_given_inconsistent_value_and_passthrough_when_created_expect_error(
+            self, value, passthrough):
+        with pytest.raises(ValueError, match='set either value or passthrough'):
+            entity.EnvironmentVariable(name='foo',
+                                       value=value,
+                                       passthrough=passthrough)
+
+
 class TestFlatten:
 
     def test_given_nested_launch_descs_when_flattened_expect_entities_in_order(
@@ -136,6 +148,35 @@ class TestCollectEnv:
             ]))
         assert env == {'foo': '3', 'bar': '2'}
 
+    def test_given_mixed_redefinitions_when_collected_expect_last_wins(self):
+        foo = entity.EnvironmentVariable(name='foo', value='1')
+        foo_passthrough = entity.EnvironmentVariable(name='foo',
+                                                     passthrough=True)
+
+        assert generate_config.collect_env(
+            entity.LaunchDescription([foo, foo_passthrough])) == {
+                'foo': None
+            }
+        assert generate_config.collect_env(
+            entity.LaunchDescription([foo_passthrough, foo])) == {
+                'foo': '1'
+            }
+
+    @pytest.mark.parametrize('name', generate_config.PROTECTED_ENV_VARS)
+    def test_given_protected_passthrough_env_var_when_collected_expect_error(
+            self, name):
+        with pytest.raises(RuntimeError, match=name):
+            generate_config.collect_env(
+                entity.LaunchDescription(
+                    [entity.EnvironmentVariable(name=name, passthrough=True)]))
+
+    def test_given_passthrough_path_when_collected_expect_error(self):
+        with pytest.raises(RuntimeError, match='PATH'):
+            generate_config.collect_env(
+                entity.LaunchDescription(
+                    [entity.EnvironmentVariable(name='PATH',
+                                                passthrough=True)]))
+
     @pytest.mark.parametrize('name', generate_config.PROTECTED_ENV_VARS)
     def test_given_protected_env_var_when_collected_expect_error(self, name):
         with pytest.raises(RuntimeError, match=name):
@@ -215,6 +256,21 @@ class TestGroundControlConfig:
                 },
             ],
         }
+
+    def test_given_passthrough_env_var_when_configured_expect_only_env_entry(
+            self, tmp_path):
+        config = _create_config(tmp_path, [
+            entity.LaunchDescription([
+                entity.EnvironmentVariable(name='ROS_DOMAIN_ID',
+                                           passthrough=True),
+                entity.Process(name='talker', executable=_TALKER),
+            ]),
+        ])
+
+        assert 'env' not in config
+        assert config['processes'][0]['run']['only-env'] == [
+            'ROS_HOME', 'ROS_LOG_DIR', 'ROS_DOMAIN_ID'
+        ]
 
     def test_given_no_processes_when_configured_expect_error(self, tmp_path):
         with pytest.raises(ValueError, match='no processes'):

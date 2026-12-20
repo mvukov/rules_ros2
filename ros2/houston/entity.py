@@ -6,8 +6,20 @@ import pathlib
 
 @dataclasses.dataclass(frozen=True, kw_only=True)
 class EnvironmentVariable:
+    """An environment variable passed to all processes.
+
+    Either set a value, or set passthrough=True to pass the variable from the
+    environment the launch is started in. A passthrough variable must be set
+    when the launch is started.
+    """
     name: str
-    value: str
+    value: str | None = None
+    passthrough: bool = False
+
+    def __post_init__(self):
+        if self.passthrough == (self.value is not None):
+            raise ValueError(f'EnvironmentVariable {self.name}: set either '
+                             'value or passthrough=True')
 
 
 @dataclasses.dataclass(frozen=True, kw_only=True)

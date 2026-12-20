@@ -76,9 +76,12 @@ def validate(launch_desc: entity.LaunchDescription,
 PROTECTED_ENV_VARS = ['ROS_HOME', 'ROS_LOG_DIR']
 
 
-def collect_env(launch_desc: entity.LaunchDescription) -> dict[str, str]:
-    """Collects env vars, later definitions override earlier ones."""
-    env: dict[str, str] = {}
+def collect_env(launch_desc: entity.LaunchDescription) -> dict[str, str | None]:
+    """Collects env vars, later definitions override earlier ones.
+
+    Returns a mapping from a name to its value, or None for passthrough.
+    """
+    env: dict[str, str | None] = {}
     for current_entity in launch_desc.entities:
         match current_entity:
             case entity.EnvironmentVariable(name=name, value=value):
@@ -88,7 +91,11 @@ def collect_env(launch_desc: entity.LaunchDescription) -> dict[str, str]:
 
     for protected_env_var in PROTECTED_ENV_VARS:
         if protected_env_var in env:
-            raise RuntimeError(f'Do not set {protected_env_var}')
+            raise RuntimeError(f'Do not set {protected_env_var}, '
+                               'it is always passed')
+    # ground_control always passes PATH to processes.
+    if 'PATH' in env and env['PATH'] is None:
+        raise RuntimeError('Do not pass through PATH, it is always passed')
 
     return env
 
@@ -225,6 +232,9 @@ def create_groundcontrol_config(
     env = collect_env(flattened)
     collect_parameters(flattened, merged_params_exec_path)
     only_env = PROTECTED_ENV_VARS + list(env.keys())
+    # Passthrough variables are only listed in only-env: ground_control
+    # takes their values from its own environment.
+    env = {name: value for name, value in env.items() if value is not None}
     process_configs = collect_process_configs(flattened,
                                               merged_params_root_path,
                                               only_env=only_env)

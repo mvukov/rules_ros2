@@ -28,20 +28,29 @@ Remaining risk: a sibling conflict that isn't resolved upstream still
 resolves silently in sorted label order. A build-time warning or error for
 conflicting keys between siblings would close this gap.
 
-### 2. The host environment is wiped except for PATH (verified)
+### 2. The host environment is wiped except for PATH (verified, resolved)
 
 `only-env` makes ground_control call `env_clear()`
 (`third_party/ground_control/command.rs`). Processes get only `PATH`,
-`ROS_HOME`, `ROS_LOG_DIR` and the variables from the launch description.
+`ROS_HOME`, `ROS_LOG_DIR` and the variables from the launch description. For
+example, `ROS_DOMAIN_ID` set in the shell is not passed on unless the launch
+description asks for it.
 
-- `ROS_DOMAIN_ID` set in the shell is ignored. Nodes join domain 0 and may
-  talk to other robots or developers on the network.
-- `RMW_IMPLEMENTATION`, `HOME`, `DISPLAY`, `LD_LIBRARY_PATH` and `RCUTILS_*`
-  logging settings are dropped too.
+**Decision:** this is intentional: processes get only what they need.
+Variables from the launching environment are an explicit opt-in:
 
-This may be intended hermeticity, but users won't expect it, and there is no
-passthrough mechanism. At minimum, document it and add an explicit passthrough
-list, e.g. `EnvironmentVariable(name=..., passthrough=True)`.
+```python
+entity.EnvironmentVariable(name='ROS_DOMAIN_ID', passthrough=True)
+```
+
+- Set exactly one of `value` or `passthrough=True`. `EnvironmentVariable`
+  enforces this when it is created.
+- A passthrough variable goes into `only-env` but not into `env`.
+  ground_control fails at startup if it isn't set.
+- The last definition of a name wins, fixed or passthrough, so an upper level
+  can pin a variable that a dep passes through, or the reverse.
+- `ROS_HOME`, `ROS_LOG_DIR` and `PATH` are always passed, so declaring them as
+  passthrough is an error.
 
 ### 3. List parameters append instead of replace
 
@@ -200,6 +209,5 @@ A must resolve such conflicts itself.
 ## Suggested priorities
 
 1. #6 (working directory): a small launcher change, and it unblocks packaging.
-2. #2 (environment): add a passthrough list, or at least document it.
-3. #3 and #4 (parameter merge): replace lists and validate keys.
-4. #5: reject runtime arguments.
+2. #3 and #4 (parameter merge): replace lists and validate keys.
+3. #5: reject runtime arguments.
