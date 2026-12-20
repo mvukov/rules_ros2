@@ -193,6 +193,22 @@ phases:
 2. **Next:** `timeout_s` for one-shots. Today a hanging one-shot blocks
    startup forever, and Ctrl-C doesn't help, because ground_control only reads
    its shutdown signal after startup.
+   - Verified with ground_control and a `pre = sleep 30`. Two SIGINTs during
+     the `pre` were ignored. The command runs in its own process group
+     (`group_spawn`), so the terminal's Ctrl-C doesn't reach it either. When
+     it finished, ground_control still started the next process, then acted
+     on the queued SIGINT and shut everything down right away.
+   - Only SIGKILL or SIGQUIT stops ground_control during a hanging `pre`.
+     The hanging command would likely be left running as an orphan (not
+     tested).
+   - This affects any startup that blocks, not only one-shots.
+   - Fix: in `groundcontrol::run`, `tokio::select!` each `start_process`
+     against the shutdown signal. If the signal wins, kill the running
+     command's process group, stop the processes already started in reverse
+     order (as an aborted startup does), and exit without starting anything
+     else. `run_process_command` must keep the command's control handle (it
+     currently drops `_control`) so the command can be killed. `timeout_s` is
+     then another branch of the same `select!`.
 3. **Later:** `Lifecycle.BACKGROUND`. It runs alongside the daemons: exit 0
    is fine, while a non-zero exit stops the launch. This needs a `may-exit`
    flag in ground_control's `ProcessConfig`.
