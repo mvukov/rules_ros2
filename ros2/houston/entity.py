@@ -31,6 +31,12 @@ class Process:
 
 @dataclasses.dataclass(frozen=True, kw_only=True)
 class RosNode(Process):
+    """A ROS node, named /<namespace>/<name>.
+
+    Set the namespace here, not via __ns or __node in remappings or
+    ros_arguments: parameter files are validated against node names.
+    """
+    namespace: str | None = None
     remappings: list[tuple[str, str]] | None = None
     ros_arguments: list[str] | None = None
 

@@ -89,42 +89,53 @@ class TestFlatten:
             generate_config.flatten(entity.LaunchDescription(['foo']))
 
 
+def _collect_parameters(tmp_path: pathlib.Path, params_files: list[str],
+                        nodes: list[entity.RosNode]) -> dict:
+    entities = [*nodes]
+    for idx, content in enumerate(params_files):
+        entities.append(
+            entity.ParametersFile(path=_write(tmp_path /
+                                              f'params_{idx}.yaml', content)))
+    dst = tmp_path / 'merged.yaml'
+    generate_config.collect_parameters(entity.LaunchDescription(entities), dst)
+    return yaml.safe_load(dst.read_text(encoding='utf-8'))
+
+
+_TALKER_NODE = entity.RosNode(name='talker', executable=_TALKER)
+_LISTENER_NODE = entity.RosNode(name='listener', executable=_LISTENER)
+_ROBOT_TALKER_NODE = entity.RosNode(name='talker',
+                                    namespace='robot',
+                                    executable=_TALKER)
+
+
 class TestCollectParameters:
 
     def test_given_upper_level_params_when_merged_expect_upper_level_wins(
             self, tmp_path):
-        base = _write(
-            tmp_path / 'base.yaml', """\
+        merged = _collect_parameters(tmp_path, [
+            """\
             talker:
               ros__parameters:
                 callback_period_ms: 2000
                 topic: chatter
-            """)
-        override = _write(
-            tmp_path / 'override.yaml', """\
+            """, """\
             talker:
               ros__parameters:
                 callback_period_ms: 200
             listener:
               ros__parameters:
                 verbose: true
-            """)
-        dst = tmp_path / 'merged.yaml'
+            """
+        ], [_TALKER_NODE, _LISTENER_NODE])
 
-        generate_config.collect_parameters(
-            entity.LaunchDescription([
-                entity.ParametersFile(path=base),
-                entity.ParametersFile(path=override),
-            ]), dst)
-
-        assert yaml.safe_load(dst.read_text(encoding='utf-8')) == {
-            'talker': {
+        assert merged == {
+            '/talker': {
                 'ros__parameters': {
                     'callback_period_ms': 200,
                     'topic': 'chatter',
                 },
             },
-            'listener': {
+            '/listener': {
                 'ros__parameters': {
                     'verbose': True
                 },
@@ -133,38 +144,142 @@ class TestCollectParameters:
 
     def test_given_upper_level_list_when_merged_expect_list_overridden(
             self, tmp_path):
-        base = _write(
-            tmp_path / 'base.yaml', """\
+        merged = _collect_parameters(tmp_path, [
+            """\
             talker:
               ros__parameters:
                 topics: [a, b]
-            """)
-        override = _write(
-            tmp_path / 'override.yaml', """\
+            """, """\
             talker:
               ros__parameters:
                 topics: [c]
-            """)
-        dst = tmp_path / 'merged.yaml'
+            """
+        ], [_TALKER_NODE])
 
-        generate_config.collect_parameters(
-            entity.LaunchDescription([
-                entity.ParametersFile(path=base),
-                entity.ParametersFile(path=override),
-            ]), dst)
+        assert merged == {'/talker': {'ros__parameters': {'topics': ['c']}}}
 
-        assert yaml.safe_load(dst.read_text(encoding='utf-8')) == {
-            'talker': {
+    def test_given_mixed_node_key_spellings_when_merged_expect_one_key(
+            self, tmp_path):
+        merged = _collect_parameters(tmp_path, [
+            """\
+            /talker:
+              ros__parameters:
+                callback_period_ms: 2000
+                topic: chatter
+            """, """\
+            talker:
+              ros__parameters:
+                callback_period_ms: 200
+            """
+        ], [_TALKER_NODE])
+
+        assert merged == {
+            '/talker': {
                 'ros__parameters': {
-                    'topics': ['c']
+                    'callback_period_ms': 200,
+                    'topic': 'chatter',
                 }
             }
         }
 
+    def test_given_nested_namespace_when_merged_expect_flat_node_key(
+            self, tmp_path):
+        merged = _collect_parameters(tmp_path, [
+            """\
+            robot:
+              talker:
+                ros__parameters:
+                  callback_period_ms: 200
+            """
+        ], [_ROBOT_TALKER_NODE])
+
+        assert merged == {
+            '/robot/talker': {
+                'ros__parameters': {
+                    'callback_period_ms': 200
+                }
+            }
+        }
+
+    @pytest.mark.parametrize('node_key', ['/**', '/**/talker', '/robot/*'])
+    def test_given_matching_wildcard_when_merged_expect_wildcard_kept(
+            self, tmp_path, node_key):
+        merged = _collect_parameters(tmp_path, [
+            f"""\
+            {node_key}:
+              ros__parameters:
+                use_sim_time: true
+            """
+        ], [_ROBOT_TALKER_NODE])
+
+        assert merged == {node_key: {'ros__parameters': {'use_sim_time': True}}}
+
+    def test_given_match_all_wildcard_and_no_nodes_when_merged_expect_kept(
+            self, tmp_path):
+        merged = _collect_parameters(tmp_path, [
+            """\
+            /**:
+              ros__parameters:
+                use_sim_time: true
+            """
+        ], [])
+
+        assert merged == {'/**': {'ros__parameters': {'use_sim_time': True}}}
+
+    @pytest.mark.parametrize('node_key', ['listener', '/talker', '/other/*'])
+    def test_given_params_for_unknown_node_when_merged_expect_error(
+            self, tmp_path, node_key):
+        with pytest.raises(ValueError, match='parameters for unknown nodes'):
+            _collect_parameters(tmp_path, [
+                f"""\
+                {node_key}:
+                  ros__parameters:
+                    verbose: true
+                """
+            ], [_ROBOT_TALKER_NODE])
+
+    def test_given_params_for_process_when_merged_expect_error(self, tmp_path):
+        with pytest.raises(ValueError, match='parameters for unknown nodes'):
+            _collect_parameters(tmp_path, [
+                """\
+                roudi:
+                  ros__parameters:
+                    verbose: true
+                """
+            ], [
+                _TALKER_NODE,
+                entity.Process(name='roudi', executable=_LISTENER)
+            ])
+
+    @pytest.mark.parametrize('content, match', [
+        ('talker:\n  callback_period_ms: 200\n', 'has no ros__parameters'),
+        ('talker:\n  ros__parameters: {}\n  foo: {}\n', 'must contain only'),
+        ('- talker\n', 'must contain a mapping'),
+    ])
+    def test_given_malformed_params_file_when_merged_expect_error(
+            self, tmp_path, content, match):
+        with pytest.raises(ValueError, match=match):
+            _collect_parameters(tmp_path, [content], [_TALKER_NODE])
+
     def test_given_no_params_when_merged_expect_empty_file(self, tmp_path):
-        dst = tmp_path / 'merged.yaml'
-        generate_config.collect_parameters(entity.LaunchDescription([]), dst)
-        assert yaml.safe_load(dst.read_text(encoding='utf-8')) == {}
+        assert _collect_parameters(tmp_path, [], []) == {}
+
+
+class TestNodeKeyMatches:
+
+    @pytest.mark.parametrize('node_key, node_name, expected', [
+        ('/**', '/robot/talker', True),
+        ('/**/talker', '/talker', True),
+        ('/**/talker', '/robot/arm/talker', True),
+        ('/robot/**', '/robot/arm/talker', True),
+        ('/*/talker', '/robot/talker', True),
+        ('/*', '/robot/talker', False),
+        ('/tal*', '/talker', True),
+        ('/talker', '/robot/talker', False),
+    ])
+    def test_given_node_key_when_matched_expect_rcl_semantics(
+            self, node_key, node_name, expected):
+        assert generate_config.node_key_matches(node_key, node_name) == expected
 
 
 class TestCollectEnv:
@@ -231,6 +346,19 @@ class TestValidate:
                     entity.RosNode(name='talker', executable=_TALKER),
                     entity.Process(name='talker', executable=_LISTENER),
                 ]), _EXECUTABLES)
+
+    @pytest.mark.parametrize('node', [
+        entity.RosNode(name='robot/talker', executable=_TALKER),
+        entity.RosNode(
+            name='talker', executable=_TALKER, remappings=[('__ns', '/robot')]),
+        entity.RosNode(name='talker',
+                       executable=_TALKER,
+                       ros_arguments=['-r', '__node:=foo']),
+    ])
+    def test_given_node_rename_in_args_when_validated_expect_error(self, node):
+        with pytest.raises(ValueError, match='namespace'):
+            generate_config.validate(entity.LaunchDescription([node]),
+                                     _EXECUTABLES)
 
     def test_given_missing_params_file_when_validated_expect_error(
             self, tmp_path):
@@ -301,6 +429,16 @@ class TestGroundControlConfig:
         assert config['processes'][0]['run']['only-env'] == [
             'ROS_HOME', 'ROS_LOG_DIR', 'ROS_DOMAIN_ID'
         ]
+
+    def test_given_namespace_when_configured_expect_ns_remapping(
+            self, tmp_path):
+        config = _create_config(
+            tmp_path, [entity.LaunchDescription([_ROBOT_TALKER_NODE])])
+
+        assert config['processes'][0]['run']['command'][:5] == [
+            _TALKER, '--ros-args', '-r', '__node:=talker', '-r'
+        ]
+        assert config['processes'][0]['run']['command'][5] == '__ns:=/robot'
 
     def test_given_no_processes_when_configured_expect_error(self, tmp_path):
         with pytest.raises(ValueError, match='no processes'):
@@ -397,7 +535,7 @@ class TestLoadLaunchDescriptions:
             pathlib.Path('merged_params.yaml'), config_file, _EXECUTABLES)
 
         assert yaml.safe_load(merged_params.read_text(encoding='utf-8')) == {
-            'talker': {
+            '/talker': {
                 'ros__parameters': {
                     'callback_period_ms': 200
                 }

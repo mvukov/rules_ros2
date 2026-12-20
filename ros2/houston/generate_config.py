@@ -9,6 +9,7 @@ import importlib.util
 import json
 import os
 import pathlib
+import re
 
 import deepmerge
 import toml
@@ -49,20 +50,14 @@ def validate(launch_desc: entity.LaunchDescription,
                     raise ValueError(
                         'Environment variable name must not be empty')
 
+            case entity.RosNode():
+                validate_ros_node(current_entity)
+                validate_process(current_entity, process_names,
+                                 executable_paths)
+
             case entity.Process():
-                kind = type(current_entity).__name__
-                if not current_entity.name:
-                    raise ValueError(f'{kind} name must not be empty')
-                if current_entity.name in process_names:
-                    raise ValueError(
-                        f'{kind} name {current_entity.name} is not unique')
-                process_names.add(current_entity.name)
-                if pathlib.Path(
-                        current_entity.executable) not in executable_paths:
-                    raise ValueError(
-                        f'{kind} {current_entity.name} executable '
-                        f'{current_entity.executable} is '
-                        f'not in the list of known nodes {executable_paths}')
+                validate_process(current_entity, process_names,
+                                 executable_paths)
 
             case entity.ParametersFile():
                 if not os.path.exists(current_entity.path):
@@ -71,6 +66,47 @@ def validate(launch_desc: entity.LaunchDescription,
 
             case _:
                 pass
+
+
+RENAME_ARGS = ('__ns:=', '__node:=')
+
+
+def validate_ros_node(node: entity.RosNode):
+    if '/' in node.name:
+        raise ValueError(f'RosNode name {node.name} must not contain "/", '
+                         'use namespace instead')
+    for src, _ in node.remappings or []:
+        if src in ('__ns', '__node'):
+            raise ValueError(f'RosNode {node.name}: do not remap {src}, '
+                             'use name and namespace instead')
+    for arg in node.ros_arguments or []:
+        if any(rename_arg in arg for rename_arg in RENAME_ARGS):
+            raise ValueError(f'RosNode {node.name}: do not set {arg} in '
+                             'ros_arguments, use name and namespace instead')
+
+
+def validate_process(process: entity.Process, process_names: set[str],
+                     executable_paths: list[pathlib.Path]):
+    kind = type(process).__name__
+    if not process.name:
+        raise ValueError(f'{kind} name must not be empty')
+    if process.name in process_names:
+        raise ValueError(f'{kind} name {process.name} is not unique')
+    process_names.add(process.name)
+    if pathlib.Path(process.executable) not in executable_paths:
+        raise ValueError(f'{kind} {process.name} executable '
+                         f'{process.executable} is '
+                         f'not in the list of known nodes {executable_paths}')
+
+
+def get_namespace(node: entity.RosNode) -> str:
+    """Returns the canonical namespace: '' or '/a/b'."""
+    segments = [s for s in (node.namespace or '').split('/') if s]
+    return ''.join(f'/{segment}' for segment in segments)
+
+
+def get_fully_qualified_name(node: entity.RosNode) -> str:
+    return f'{get_namespace(node)}/{node.name}'
 
 
 PROTECTED_ENV_VARS = ['ROS_HOME', 'ROS_LOG_DIR']
@@ -100,14 +136,80 @@ def collect_env(launch_desc: entity.LaunchDescription) -> dict[str, str | None]:
     return env
 
 
+PARAMETERS_KEY = 'ros__parameters'
+MATCH_ALL_NODES_KEY = '/**'
+
+
+def node_key_matches(node_key: str, node_name: str) -> bool:
+    """Matches a canonical node key against a fully qualified node name.
+
+    As in rcl, `*` matches one name segment and `**` any number of segments.
+    """
+    pattern = ''
+    for segment in node_key.split('/')[1:]:
+        if segment == '**':
+            pattern += '(/[^/]+)*'
+        else:
+            pattern += '/' + re.escape(segment).replace(r'\*', '[^/]*')
+    return re.fullmatch(pattern, node_name) is not None
+
+
+def canonicalize_node_params(params_file: pathlib.Path, params: dict) -> dict:
+    """Maps node params to flat, canonical node keys.
+
+    Node keys may be nested (`ns: {talker: {ros__parameters: ...}}`) and
+    written with or without a leading slash; all become `/ns/talker`.
+    """
+    node_params = {}
+
+    def visit(current: dict, segments: list[str]):
+        for key, value in current.items():
+            key_segments = segments + [s for s in str(key).split('/') if s]
+            node_key = '/' + '/'.join(key_segments)
+            if not isinstance(value, dict) or not value:
+                raise ValueError(f'Parameter file {params_file}: {node_key} '
+                                 f'has no {PARAMETERS_KEY}')
+            if PARAMETERS_KEY not in value:
+                visit(value, key_segments)
+                continue
+            if len(value) != 1:
+                raise ValueError(
+                    f'Parameter file {params_file}: {node_key} must contain '
+                    f'only {PARAMETERS_KEY}, got {sorted(value)}')
+            node_params[node_key] = (node_params.get(node_key, {}) | {
+                PARAMETERS_KEY: value[PARAMETERS_KEY] or {}
+            })
+
+    visit(params, [])
+    return node_params
+
+
+def check_node_keys(params_file: pathlib.Path, node_params: dict,
+                    node_names: list[str]):
+    """Checks that each node key in params_file matches a launched node."""
+    unknown_keys = []
+    for node_key in node_params:
+        if node_key == MATCH_ALL_NODES_KEY:
+            continue
+        if not any(node_key_matches(node_key, name) for name in node_names):
+            unknown_keys.append(node_key)
+    if unknown_keys:
+        raise ValueError(f'Parameter file {params_file} has parameters for '
+                         f'unknown nodes {unknown_keys}, known nodes are '
+                         f'{sorted(node_names)}')
+
+
 def collect_parameters(launch_desc: entity.LaunchDescription,
                        dst: pathlib.Path):
     """Merges parameter files, later files override earlier ones."""
     params_files: list[pathlib.Path] = []
+    node_names: list[str] = []
     for current_entity in launch_desc.entities:
         match current_entity:
             case entity.ParametersFile():
                 params_files.append(pathlib.Path(current_entity.path))
+            case entity.RosNode():
+                node_names.append(get_fully_qualified_name(current_entity))
             case _:
                 pass
 
@@ -122,9 +224,13 @@ def collect_parameters(launch_desc: entity.LaunchDescription,
     merged_params = {}
     for params_file in params_files:
         with open(params_file, encoding='utf-8') as stream:
-            params = yaml.load(stream, yaml.SafeLoader)
-        if params:
-            merged_params = merger.merge(merged_params, params)
+            params = yaml.load(stream, yaml.SafeLoader) or {}
+        if not isinstance(params, dict):
+            raise ValueError(f'Parameter file {params_file} must contain '
+                             'a mapping of nodes to parameters')
+        node_params = canonicalize_node_params(params_file, params)
+        check_node_keys(params_file, node_params, node_names)
+        merged_params = merger.merge(merged_params, node_params)
 
     with open(dst, 'w', encoding='utf-8') as stream:
         yaml.dump(merged_params, stream)
@@ -159,6 +265,9 @@ def create_ros_node_process_config(node: entity.RosNode,
                                    merged_params_file: pathlib.Path,
                                    only_env: list[str] | None) -> ProcessConfig:
     args = ['--ros-args', '-r', f'__node:={node.name}']
+    namespace = get_namespace(node)
+    if namespace:
+        args.extend(['-r', f'__ns:={namespace}'])
     args.extend(['--params-file', str(merged_params_file)])
 
     if node.remappings is not None:

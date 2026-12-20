@@ -61,18 +61,33 @@ The deepmerge strategy for lists was `append_unique`. If the base set
 **Decision:** lists are overridden. Only dicts merge recursively; lists,
 scalars and type conflicts are replaced by the later definition.
 
-### 4. Parameter keys merge only when spelled identically
+### 4. Parameter keys merge only when spelled identically (resolved)
 
-Overrides merge by string key:
+Overrides merged by string key, so `/talker` and `talker` stayed separate
+keys and rcl picked the winner. Keys for nodes that weren't launched were
+silently ignored by ROS.
 
-- If the base uses `/talker:` and the override uses `talker:`, or `/**` meets
-  a node name, both keys end up in the merged file. ROS decides which one
-  wins, not the dep order.
-- A typo in a node-name key, or a key for a node that isn't launched, is
-  silently ignored by ROS.
+**Decision:** parameter files are cross-checked against the launched nodes at
+build time:
 
-This is cheap to check at build time: warn or fail for top-level keys that
-don't match a launched node name and aren't wildcards.
+- Node keys are canonicalized before merging. `talker`, `/talker` and the
+  nested form `ns: {talker: ...}` all become `/ns/talker`, so overrides merge
+  regardless of spelling. The merged file uses the flat form.
+- A key for a node that isn't a launched `RosNode` is a build error. The
+  error names the file and the key, and the user cleans the file up. Only
+  `RosNode` names count: a `Process` never gets `--params-file`.
+- Wildcards follow rcl: `*` matches one name segment, `**` any number of
+  segments. `/**` is always allowed. Any other wildcard must match at least
+  one node.
+- A node entry without `ros__parameters`, or with other keys next to it, is a
+  build error.
+- For this to work, the check must know each node's real name. `RosNode` has
+  a `namespace` field, and renaming through `__ns` or `__node` in
+  `remappings` or `ros_arguments` is a build error.
+
+Expected usage: nominal parameter files per node or per small launch, plus
+separate files for integration tests. A robot-wide file can't be reused in a
+launch that runs only some of its nodes.
 
 ### 5. Runtime arguments are silently dropped (verified)
 
@@ -174,8 +189,7 @@ tree.
   remaps, and nothing warns about it.
 - Using `RosNode` for a non-ROS binary such as roudi passes `--ros-args`,
   which fails at runtime.
-- There is no namespace field. Users have to put `-r __ns:=/foo` in
-  `ros_arguments`.
+- ~~There is no namespace field.~~ Resolved with #4: `RosNode.namespace`.
 
 ### 15. `{{VAR}}` in arguments is a hidden template language
 
@@ -211,5 +225,4 @@ A must resolve such conflicts itself.
 ## Suggested priorities
 
 1. #6 (working directory): a small launcher change, and it unblocks packaging.
-2. #4 (parameter keys): validate top-level keys.
-3. #5: reject runtime arguments.
+2. #5: reject runtime arguments.
