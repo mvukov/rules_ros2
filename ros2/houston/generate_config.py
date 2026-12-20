@@ -6,7 +6,6 @@ the ros2_launch rule, see houston.bzl.
 import argparse
 import dataclasses
 import importlib.util
-import inspect
 import json
 import os
 import pathlib
@@ -20,13 +19,13 @@ from ros2.houston import entity
 LAUNCH_FUNCTION_NAME = 'generate_launch_description'
 
 
-def flatten(src: entity.Deployment) -> entity.Deployment:
-    """Flattens nested deployments, keeping the order of entities."""
+def flatten(src: entity.LaunchDescription) -> entity.LaunchDescription:
+    """Flattens nested launch_descs, keeping the order of entities."""
     dst_entities: list[entity.Entity] = []
 
     def visit(current_entity: entity.Entity):
         match current_entity:
-            case entity.Deployment(entities):
+            case entity.LaunchDescription(entities):
                 for child in entities:
                     visit(child)
             case entity.EnvironmentVariable() | entity.Process(
@@ -37,13 +36,13 @@ def flatten(src: entity.Deployment) -> entity.Deployment:
                                 f'{type(current_entity)}: {current_entity}')
 
     visit(src)
-    return entity.Deployment(dst_entities)
+    return entity.LaunchDescription(dst_entities)
 
 
-def validate(deployment: entity.Deployment,
+def validate(launch_desc: entity.LaunchDescription,
              executable_paths: list[pathlib.Path]):
     process_names: set[str] = set()
-    for current_entity in deployment.entities:
+    for current_entity in launch_desc.entities:
         match current_entity:
             case entity.EnvironmentVariable():
                 if not current_entity.name:
@@ -77,10 +76,10 @@ def validate(deployment: entity.Deployment,
 PROTECTED_ENV_VARS = ['ROS_HOME', 'ROS_LOG_DIR']
 
 
-def collect_env(deployment: entity.Deployment) -> dict[str, str]:
+def collect_env(launch_desc: entity.LaunchDescription) -> dict[str, str]:
     """Collects env vars, later definitions override earlier ones."""
     env: dict[str, str] = {}
-    for current_entity in deployment.entities:
+    for current_entity in launch_desc.entities:
         match current_entity:
             case entity.EnvironmentVariable(name=name, value=value):
                 env[name] = value
@@ -94,10 +93,11 @@ def collect_env(deployment: entity.Deployment) -> dict[str, str]:
     return env
 
 
-def collect_parameters(deployment: entity.Deployment, dst: pathlib.Path):
+def collect_parameters(launch_desc: entity.LaunchDescription,
+                       dst: pathlib.Path):
     """Merges parameter files, later files override earlier ones."""
     params_files: list[pathlib.Path] = []
-    for current_entity in deployment.entities:
+    for current_entity in launch_desc.entities:
         match current_entity:
             case entity.ParametersFile():
                 params_files.append(pathlib.Path(current_entity.path))
@@ -175,11 +175,11 @@ def create_ros_node_process_config(node: entity.RosNode,
 
 
 def collect_process_configs(
-        deployment: entity.Deployment,
+        launch_desc: entity.LaunchDescription,
         merged_params_file: pathlib.Path,
         only_env: list[str] | None = None) -> list[ProcessConfig]:
     process_configs: list[ProcessConfig] = []
-    for current_entity in deployment.entities:
+    for current_entity in launch_desc.entities:
         match current_entity:
         # NOTE: This must be the first one as it's a derived class.
             case entity.RosNode():
@@ -214,18 +214,18 @@ def dump_process_configs_to_groundcontrol_processes(
 
 
 def create_groundcontrol_config(
-    deployments: list[entity.Deployment],
+    launch_descs: list[entity.LaunchDescription],
     executable_paths: list[pathlib.Path],
     merged_params_exec_path: pathlib.Path,
     merged_params_root_path: pathlib.Path,
 ) -> dict:
-    flattened_deployment = flatten(entity.Deployment(deployments))
-    validate(flattened_deployment, executable_paths)
+    flattened = flatten(entity.LaunchDescription(launch_descs))
+    validate(flattened, executable_paths)
 
-    env = collect_env(flattened_deployment)
-    collect_parameters(flattened_deployment, merged_params_exec_path)
+    env = collect_env(flattened)
+    collect_parameters(flattened, merged_params_exec_path)
     only_env = PROTECTED_ENV_VARS + list(env.keys())
-    process_configs = collect_process_configs(flattened_deployment,
+    process_configs = collect_process_configs(flattened,
                                               merged_params_root_path,
                                               only_env=only_env)
     if not process_configs:
@@ -240,44 +240,38 @@ def create_groundcontrol_config(
     return config
 
 
-def load_launch_description(launch_file: pathlib.Path, args: dict[str, str],
-                            module_name: str) -> entity.Deployment:
-    spec = importlib.util.spec_from_file_location(module_name, launch_file)
+def load_launch_description(launch_desc_file: pathlib.Path, args: dict[str,
+                                                                       str],
+                            module_name: str) -> entity.LaunchDescription:
+    spec = importlib.util.spec_from_file_location(module_name, launch_desc_file)
     if spec is None or spec.loader is None:
-        raise RuntimeError(f'Failed to load {launch_file}')
+        raise RuntimeError(f'Failed to load {launch_desc_file}')
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
 
     generate_launch_description = getattr(module, LAUNCH_FUNCTION_NAME, None)
     if generate_launch_description is None:
         raise RuntimeError(
-            f'{launch_file} does not define {LAUNCH_FUNCTION_NAME}')
+            f'{launch_desc_file} does not define {LAUNCH_FUNCTION_NAME}')
 
-    if inspect.signature(generate_launch_description).parameters:
-        deployment = generate_launch_description(args)
-    elif args:
-        raise RuntimeError(
-            f'{launch_file}: {LAUNCH_FUNCTION_NAME} takes no arguments, '
-            f'but got launch_file_args {sorted(args)}')
-    else:
-        deployment = generate_launch_description()
-
-    if not isinstance(deployment, entity.Deployment):
-        raise TypeError(f'{launch_file}: {LAUNCH_FUNCTION_NAME} must return '
-                        f'entity.Deployment, got {type(deployment)}')
-    return deployment
+    launch_desc = generate_launch_description(args)
+    if not isinstance(launch_desc, entity.LaunchDescription):
+        raise TypeError(
+            f'{launch_desc_file}: {LAUNCH_FUNCTION_NAME} must return '
+            f'entity.LaunchDescription, got {type(launch_desc)}')
+    return launch_desc
 
 
 def load_launch_descriptions(
-        launch_specs: list[pathlib.Path]) -> list[entity.Deployment]:
-    deployments: list[entity.Deployment] = []
+        launch_specs: list[pathlib.Path]) -> list[entity.LaunchDescription]:
+    launch_descs: list[entity.LaunchDescription] = []
     for idx, launch_spec in enumerate(launch_specs):
         with open(launch_spec, encoding='utf-8') as stream:
             spec = json.load(stream)
-        deployments.append(
-            load_launch_description(pathlib.Path(spec['launch_file']),
-                                    spec['args'], f'houston_launch_file_{idx}'))
-    return deployments
+        launch_descs.append(
+            load_launch_description(pathlib.Path(spec['launch_desc']),
+                                    spec['args'], f'houston_launch_desc_{idx}'))
+    return launch_descs
 
 
 def generate_groundcontrol_config_file(launch_specs: list[pathlib.Path],

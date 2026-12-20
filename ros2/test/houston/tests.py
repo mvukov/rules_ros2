@@ -35,27 +35,27 @@ def _write(path: pathlib.Path, content: str) -> pathlib.Path:
 
 def _write_launch_spec(tmp_path: pathlib.Path,
                        name: str,
-                       launch_file_content: str,
+                       launch_desc_content: str,
                        args: dict[str, str] | None = None) -> pathlib.Path:
-    launch_file = _write(tmp_path / f'{name}.py', launch_file_content)
+    launch_desc = _write(tmp_path / f'{name}.py', launch_desc_content)
     return _write(
         tmp_path / f'{name}_launch_spec.json',
         json.dumps({
-            'launch_file': str(launch_file),
+            'launch_desc': str(launch_desc),
             'args': args or {}
         }))
 
 
 def _create_config(tmp_path: pathlib.Path,
-                   deployments: list[entity.Deployment]) -> dict:
+                   launch_descs: list[entity.LaunchDescription]) -> dict:
     return generate_config.create_groundcontrol_config(
-        deployments, _EXECUTABLES, tmp_path / 'merged_params.yaml',
+        launch_descs, _EXECUTABLES, tmp_path / 'merged_params.yaml',
         pathlib.Path('merged_params.yaml'))
 
 
 class TestFlatten:
 
-    def test_given_nested_deployments_when_flattened_expect_entities_in_order(
+    def test_given_nested_launch_descs_when_flattened_expect_entities_in_order(
             self):
         foo = entity.EnvironmentVariable(name='foo', value='1')
         talker = entity.RosNode(name='talker', executable=_TALKER)
@@ -63,17 +63,18 @@ class TestFlatten:
         listener = entity.RosNode(name='listener', executable=_LISTENER)
 
         flattened = generate_config.flatten(
-            entity.Deployment([
-                entity.Deployment([foo, entity.Deployment([talker])]),
+            entity.LaunchDescription([
+                entity.LaunchDescription(
+                    [foo, entity.LaunchDescription([talker])]),
                 bar,
-                entity.Deployment([listener]),
+                entity.LaunchDescription([listener]),
             ]))
 
         assert flattened.entities == [foo, talker, bar, listener]
 
     def test_given_unsupported_entity_when_flattened_expect_error(self):
         with pytest.raises(TypeError, match='unsupported entity'):
-            generate_config.flatten(entity.Deployment(['foo']))
+            generate_config.flatten(entity.LaunchDescription(['foo']))
 
 
 class TestCollectParameters:
@@ -99,7 +100,7 @@ class TestCollectParameters:
         dst = tmp_path / 'merged.yaml'
 
         generate_config.collect_parameters(
-            entity.Deployment([
+            entity.LaunchDescription([
                 entity.ParametersFile(path=base),
                 entity.ParametersFile(path=override),
             ]), dst)
@@ -120,7 +121,7 @@ class TestCollectParameters:
 
     def test_given_no_params_when_merged_expect_empty_file(self, tmp_path):
         dst = tmp_path / 'merged.yaml'
-        generate_config.collect_parameters(entity.Deployment([]), dst)
+        generate_config.collect_parameters(entity.LaunchDescription([]), dst)
         assert yaml.safe_load(dst.read_text(encoding='utf-8')) == {}
 
 
@@ -128,7 +129,7 @@ class TestCollectEnv:
 
     def test_given_redefined_env_var_when_collected_expect_last_wins(self):
         env = generate_config.collect_env(
-            entity.Deployment([
+            entity.LaunchDescription([
                 entity.EnvironmentVariable(name='foo', value='1'),
                 entity.EnvironmentVariable(name='bar', value='2'),
                 entity.EnvironmentVariable(name='foo', value='3'),
@@ -139,7 +140,7 @@ class TestCollectEnv:
     def test_given_protected_env_var_when_collected_expect_error(self, name):
         with pytest.raises(RuntimeError, match=name):
             generate_config.collect_env(
-                entity.Deployment(
+                entity.LaunchDescription(
                     [entity.EnvironmentVariable(name=name, value='foo')]))
 
 
@@ -148,14 +149,14 @@ class TestValidate:
     def test_given_unknown_executable_when_validated_expect_error(self):
         with pytest.raises(ValueError, match='not in the list of known nodes'):
             generate_config.validate(
-                entity.Deployment(
+                entity.LaunchDescription(
                     [entity.Process(name='foo', executable='pkg/foo')]),
                 _EXECUTABLES)
 
     def test_given_duplicate_process_name_when_validated_expect_error(self):
         with pytest.raises(ValueError, match='talker is not unique'):
             generate_config.validate(
-                entity.Deployment([
+                entity.LaunchDescription([
                     entity.RosNode(name='talker', executable=_TALKER),
                     entity.Process(name='talker', executable=_LISTENER),
                 ]), _EXECUTABLES)
@@ -164,7 +165,7 @@ class TestValidate:
             self, tmp_path):
         with pytest.raises(ValueError, match='does not exist'):
             generate_config.validate(
-                entity.Deployment(
+                entity.LaunchDescription(
                     [entity.ParametersFile(path=tmp_path / 'missing.yaml')]),
                 _EXECUTABLES)
 
@@ -174,13 +175,13 @@ class TestGroundControlConfig:
     def test_given_processes_when_configured_expect_vector_commands_in_order(
             self, tmp_path):
         config = _create_config(tmp_path, [
-            entity.Deployment([
+            entity.LaunchDescription([
                 entity.EnvironmentVariable(name='foo', value='bar'),
                 entity.Process(name='talker',
                                executable=_TALKER,
                                arguments=['--greeting', 'hello world']),
             ]),
-            entity.Deployment([
+            entity.LaunchDescription([
                 entity.RosNode(name='listener',
                                executable=_LISTENER,
                                remappings=[('chatter', 'news')]),
@@ -218,14 +219,14 @@ class TestGroundControlConfig:
     def test_given_no_processes_when_configured_expect_error(self, tmp_path):
         with pytest.raises(ValueError, match='no processes'):
             _create_config(tmp_path, [
-                entity.Deployment(
+                entity.LaunchDescription(
                     [entity.EnvironmentVariable(name='foo', value='bar')])
             ])
 
 
 class TestLoadLaunchDescriptions:
 
-    def test_given_launch_file_args_when_loaded_expect_args_passed(
+    def test_given_launch_desc_args_when_loaded_expect_args_passed(
             self, tmp_path):
         launch_spec = _write_launch_spec(tmp_path,
                                          'with_args',
@@ -234,33 +235,27 @@ class TestLoadLaunchDescriptions:
 
 
             def generate_launch_description(args):
-                return entity.Deployment([
+                return entity.LaunchDescription([
                     entity.Process(name='roudi', executable=args['roudi']),
                 ])
             """,
                                          args={'roudi': 'pkg/roudi'})
 
-        deployments = generate_config.load_launch_descriptions([launch_spec])
+        launch_descs = generate_config.load_launch_descriptions([launch_spec])
 
-        assert deployments == [
-            entity.Deployment(
+        assert launch_descs == [
+            entity.LaunchDescription(
                 [entity.Process(name='roudi', executable='pkg/roudi')])
         ]
 
-    def test_given_no_arg_function_and_args_when_loaded_expect_error(
-            self, tmp_path):
-        launch_spec = _write_launch_spec(tmp_path,
-                                         'no_args',
-                                         """\
-            from ros2.houston import entity
+    def test_given_wrong_return_type_when_loaded_expect_error(self, tmp_path):
+        launch_spec = _write_launch_spec(
+            tmp_path, 'wrong_type', """\
+            def generate_launch_description(args):
+                return []
+            """)
 
-
-            def generate_launch_description():
-                return entity.Deployment([])
-            """,
-                                         args={'foo': 'bar'})
-
-        with pytest.raises(RuntimeError, match='takes no arguments'):
+        with pytest.raises(TypeError, match='must return'):
             generate_config.load_launch_descriptions([launch_spec])
 
     def test_given_missing_function_when_loaded_expect_error(self, tmp_path):
@@ -289,8 +284,8 @@ class TestLoadLaunchDescriptions:
             from ros2.houston import entity
 
 
-            def generate_launch_description():
-                return entity.Deployment([
+            def generate_launch_description(args):
+                return entity.LaunchDescription([
                     entity.ParametersFile(path='{tmp_path / 'base.yaml'}'),
                     entity.EnvironmentVariable(name='foo', value='base'),
                     entity.RosNode(name='talker', executable='{_TALKER}'),
@@ -301,8 +296,8 @@ class TestLoadLaunchDescriptions:
             from ros2.houston import entity
 
 
-            def generate_launch_description():
-                return entity.Deployment([
+            def generate_launch_description(args):
+                return entity.LaunchDescription([
                     entity.ParametersFile(path='{tmp_path / 'override.yaml'}'),
                     entity.EnvironmentVariable(name='foo', value='override'),
                 ])

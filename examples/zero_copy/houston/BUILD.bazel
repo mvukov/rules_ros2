@@ -6,8 +6,8 @@ ros2_launch(
         "//zero_copy:cyclonedds.xml",
         "//zero_copy:roudi.toml",
     ],
-    launch_file = "zero_copy.py",
-    launch_file_args = {
+    launch_desc = "zero_copy.py",
+    launch_desc_args = {
         "cyclonedds_uri": "$(rootpath //zero_copy:cyclonedds.xml)",
         "roudi": "$(rootpath @iceoryx//:iox_roudi)",
         "roudi_config": "$(rootpath //zero_copy:roudi.toml)",

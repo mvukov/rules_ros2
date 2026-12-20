@@ -10,9 +10,9 @@ LaunchInfo = provider(
     "Provides info for composing launches.",
     fields = {
         "executable_files": "depset of node executables, the allowed set of processes.",
-        "launch_files": "depset of launch .py files, inputs of the config generator.",
-        "launch_specs": "postorder depset of per-launch-file JSON manifests " +
-                        "(launch file path and expanded launch_file_args).",
+        "launch_descs": "depset of launch description .py files, inputs of the config generator.",
+        "launch_specs": "postorder depset of per-target JSON manifests " +
+                        "(launch description path and expanded launch_desc_args).",
         "params_files": "depset of parameter files, inputs of the config generator.",
         "runfiles": "runfiles of the nodes and data.",
     },
@@ -24,12 +24,12 @@ def _get_short_path(file):
     return file.short_path
 
 def _ros2_launch_impl(ctx):
-    if ctx.attr.launch_file_args and not ctx.file.launch_file:
-        fail("launch_file_args requires launch_file to be set")
+    if ctx.attr.launch_desc_args and not ctx.file.launch_desc:
+        fail("launch_desc_args requires launch_desc to be set")
 
     launch_specs = []
-    launch_files = []
-    if ctx.file.launch_file:
+    launch_descs = []
+    if ctx.file.launch_desc:
         location_targets = ctx.attr.nodes + ctx.attr.data
         launch_spec = ctx.actions.declare_file("{}_launch_spec.json".format(ctx.attr.name))
         ctx.actions.write(
@@ -37,13 +37,13 @@ def _ros2_launch_impl(ctx):
             content = json.encode({
                 "args": {
                     k: ctx.expand_location(v, targets = location_targets)
-                    for k, v in ctx.attr.launch_file_args.items()
+                    for k, v in ctx.attr.launch_desc_args.items()
                 },
-                "launch_file": ctx.file.launch_file.path,
+                "launch_desc": ctx.file.launch_desc.path,
             }),
         )
         launch_specs = [launch_spec]
-        launch_files = [ctx.file.launch_file]
+        launch_descs = [ctx.file.launch_desc]
 
     executables = []
     for node in ctx.attr.nodes:
@@ -61,9 +61,9 @@ def _ros2_launch_impl(ctx):
             transitive = [info.launch_specs for info in deps_infos],
             order = "postorder",
         ),
-        launch_files = depset(
-            launch_files,
-            transitive = [info.launch_files for info in deps_infos],
+        launch_descs = depset(
+            launch_descs,
+            transitive = [info.launch_descs for info in deps_infos],
         ),
         params_files = depset(
             ctx.files.parameters,
@@ -108,7 +108,7 @@ def _ros2_launch_impl(ctx):
     ctx.actions.run(
         inputs = depset(transitive = [
             launch_info.launch_specs,
-            launch_info.launch_files,
+            launch_info.launch_descs,
             launch_info.params_files,
         ]),
         outputs = [merged_params_file, ground_control_config_file],
@@ -152,15 +152,16 @@ def _ros2_launch_impl(ctx):
 
 ros2_launch = rule(
     doc = "Defines a ROS 2 launch run by ground_control. Launches compose via deps: " +
-          "deps come first (left to right), then this target's launch file, " +
+          "deps come first (left to right), then this target's launch description, " +
           "so this target's parameters and environment variables take precedence.",
     attrs = {
-        "launch_file": attr.label(
+        "launch_desc": attr.label(
             allow_single_file = [".py"],
-            doc = "A Python file that defines generate_launch_description([args]) " +
-                  "and imports only ros2.houston.entity. Evaluated at build time.",
+            doc = "A Python file that defines generate_launch_description(args) " +
+                  "and imports only ros2.houston.entity. Evaluated only at build time; " +
+                  "unlike a ros2 launch file, it is not part of the runfiles.",
         ),
-        "launch_file_args": attr.string_dict(
+        "launch_desc_args": attr.string_dict(
             doc = "Arguments passed to generate_launch_description. Values are " +
                   "subject to $(location) expansion against nodes and data.",
         ),
@@ -170,7 +171,7 @@ ros2_launch = rule(
         ),
         "parameters": attr.label_list(
             allow_files = [".yaml", ".yml"],
-            doc = "Parameter files referenced by the launch file.",
+            doc = "Parameter files referenced by the launch description.",
         ),
         "data": attr.label_list(
             allow_files = True,

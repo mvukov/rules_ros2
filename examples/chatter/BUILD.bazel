@@ -90,7 +90,7 @@ ros2_bag(
 
 houston_launch(
     name = "houston_chatter_base",
-    launch_file = "chatter_specs.py",
+    launch_desc = "chatter_specs.py",
     nodes = [
         ":talker",
         ":listener",
@@ -101,7 +101,7 @@ houston_launch(
 # Builds upon houston_chatter_base; its parameters take precedence.
 houston_launch(
     name = "houston_chatter",
-    launch_file = "override_chatter_specs.py",
+    launch_desc = "override_chatter_specs.py",
     parameters = ["override_params.yaml"],
     deps = [":houston_chatter_base"],
 )

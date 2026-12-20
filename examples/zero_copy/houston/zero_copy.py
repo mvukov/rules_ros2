@@ -1,8 +1,9 @@
 from ros2.houston import entity
 
 
-def generate_launch_description(args: dict[str, str]) -> entity.Deployment:
-    return entity.Deployment([
+def generate_launch_description(
+        args: dict[str, str]) -> entity.LaunchDescription:
+    return entity.LaunchDescription([
         entity.EnvironmentVariable(name='ROS_DISABLE_LOANED_MESSAGES',
                                    value='0'),
         entity.EnvironmentVariable(name='CYCLONEDDS_URI',

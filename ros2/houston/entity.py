@@ -29,9 +29,9 @@ class ParametersFile:
 
 
 @dataclasses.dataclass(frozen=True)
-class Deployment:
-    entities: list[Deployment | EnvironmentVariable | Process | RosNode |
-                   ParametersFile]
+class LaunchDescription:
+    entities: list[Entity]
 
 
-Entity = Deployment | EnvironmentVariable | Process | RosNode | ParametersFile
+Entity = (LaunchDescription | EnvironmentVariable | Process | RosNode |
+          ParametersFile)
