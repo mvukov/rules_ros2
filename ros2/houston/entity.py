@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import dataclasses
+import enum
 import pathlib
 
 
@@ -22,11 +23,21 @@ class EnvironmentVariable:
                              'value or passthrough=True')
 
 
+class Lifecycle(enum.Enum):
+    """How a process's exit affects the launch."""
+    # Runs for the lifetime of the launch: any exit stops the launch.
+    DAEMON = 'daemon'
+    # Runs to completion before the processes after it are started. A non-zero
+    # exit aborts the startup.
+    ONESHOT = 'oneshot'
+
+
 @dataclasses.dataclass(frozen=True, kw_only=True)
 class Process:
     name: str
     executable: str | pathlib.Path
     arguments: list[str] | None = None
+    lifecycle: Lifecycle = Lifecycle.DAEMON
 
 
 @dataclasses.dataclass(frozen=True, kw_only=True)

@@ -249,6 +249,11 @@ class ProcessConfig:
     run: CommandConfig
     stop: str
     ros_node: bool = False
+    oneshot: bool = False
+
+
+def is_oneshot(process: entity.Process) -> bool:
+    return process.lifecycle == entity.Lifecycle.ONESHOT
 
 
 def create_process_process_config(process: entity.Process,
@@ -259,7 +264,8 @@ def create_process_process_config(process: entity.Process,
                          run=CommandConfig(only_env=only_env,
                                            program=str(process.executable),
                                            args=args),
-                         stop='SIGINT')
+                         stop='SIGINT',
+                         oneshot=is_oneshot(process))
 
 
 def create_ros_node_process_config(node: entity.RosNode,
@@ -286,7 +292,8 @@ def create_ros_node_process_config(node: entity.RosNode,
                                            program=str(node.executable),
                                            args=args),
                          stop='SIGINT',
-                         ros_node=True)
+                         ros_node=True,
+                         oneshot=is_oneshot(node))
 
 
 def collect_process_configs(
@@ -320,11 +327,12 @@ def dump_process_configs_to_groundcontrol_processes(
         # The vector form keeps arguments with spaces intact.
         run['command'] = [cfg.run.program, *[str(arg) for arg in cfg.run.args]]
 
-        process = {
-            'name': cfg.name,
-            'run': run,
-            'stop': cfg.stop,
-        }
+        if cfg.oneshot:
+            # ground_control runs a `pre` command to completion before it
+            # starts the next process; its exit doesn't stop the launch.
+            process = {'name': cfg.name, 'pre': run}
+        else:
+            process = {'name': cfg.name, 'run': run, 'stop': cfg.stop}
         if cfg.ros_node:
             process['ros-node'] = True
         result.append(process)
@@ -349,8 +357,8 @@ def create_groundcontrol_config(
     process_configs = collect_process_configs(flattened,
                                               merged_params_root_path,
                                               only_env=only_env)
-    if not process_configs:
-        raise ValueError('There are no processes to be launched')
+    if all(cfg.oneshot for cfg in process_configs):
+        raise ValueError('There are no daemon processes to be launched')
 
     config = {
         'processes':

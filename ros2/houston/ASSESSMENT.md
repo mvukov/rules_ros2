@@ -168,12 +168,34 @@ to be ready. Roudi listed first doesn't guarantee it's up before the talker
 connects. ground_control has `pre`/`post` hooks, but Houston doesn't expose
 them.
 
-### 10. Any process that exits stops the whole launch
+### 10. Any process that exits stops the whole launch (phase 1 resolved)
 
 In ground_control, a daemon that exits, even cleanly, triggers shutdown of
 everything. So one-shot helpers such as calibration loaders or
-`ros2 param set` scripts can't be used. Document this, or add a `oneshot`
-flag to `Process`.
+`ros2 param set` scripts couldn't be used.
+
+**Decision:** `Process` (and `RosNode`) has a `lifecycle`, implemented in
+phases:
+
+1. **Done:** `Lifecycle.DAEMON` (default) and `Lifecycle.ONESHOT`.
+   - A one-shot becomes a ground_control `pre` command. It runs to
+     completion before the processes after it are started, and its exit
+     doesn't stop the launch.
+   - A non-zero exit aborts startup: everything already started is stopped
+     in reverse order.
+   - Override parameters files apply to one-shot ROS nodes too.
+   - A launch needs at least one daemon, otherwise the build fails.
+   - Startup order is guaranteed only within a launch description and between
+     an upper level and its deps, not between sibling deps (#1).
+   - TODO: add an integration test. A one-shot should delay the processes
+     after it until it exits, and a failing one-shot should abort startup.
+     So far this was checked manually with throwaway targets.
+2. **Next:** `timeout_s` for one-shots. Today a hanging one-shot blocks
+   startup forever, and Ctrl-C doesn't help, because ground_control only reads
+   its shutdown signal after startup.
+3. **Later:** `Lifecycle.BACKGROUND`. It runs alongside the daemons: exit 0
+   is fine, while a non-zero exit stops the launch. This needs a `may-exit`
+   flag in ground_control's `ProcessConfig`.
 
 ### 11. Composition is additive only
 
@@ -189,7 +211,7 @@ base.
 
 ### 12. Fragments can't exist on their own
 
-The zero-process rule means an env-only or params-only reusable target fails
+The zero-daemon rule means an env-only or params-only reusable target fails
 to build, so `bazel build //...` breaks as soon as someone adds one. The rule
 fits leaf apps but not libraries. Options: a separate non-executable
 `ros2_launch_fragment`, or check only when the target is actually run.

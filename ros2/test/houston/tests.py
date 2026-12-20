@@ -441,8 +441,67 @@ class TestGroundControlConfig:
         ]
         assert config['processes'][0]['run']['command'][5] == '__ns:=/robot'
 
+    def test_given_oneshot_processes_when_configured_expect_pre_commands(
+            self, tmp_path):
+        config = _create_config(tmp_path, [
+            entity.LaunchDescription([
+                entity.Process(name='setup',
+                               executable=_LISTENER,
+                               arguments=['--init'],
+                               lifecycle=entity.Lifecycle.ONESHOT),
+                entity.RosNode(name='calibration',
+                               executable=_LISTENER,
+                               lifecycle=entity.Lifecycle.ONESHOT),
+                entity.RosNode(name='talker', executable=_TALKER),
+            ]),
+        ])
+
+        assert config['processes'] == [
+            {
+                'name': 'setup',
+                'pre': {
+                    'only-env': ['ROS_HOME', 'ROS_LOG_DIR'],
+                    'command': [_LISTENER, '--init'],
+                },
+            },
+            {
+                'name': 'calibration',
+                'pre': {
+                    'only-env': ['ROS_HOME', 'ROS_LOG_DIR'],
+                    'command': [
+                        _LISTENER, '--ros-args', '-r', '__node:=calibration',
+                        '--params-file', 'merged_params.yaml'
+                    ],
+                },
+                'ros-node': True,
+            },
+            {
+                'name': 'talker',
+                'run': {
+                    'only-env': ['ROS_HOME', 'ROS_LOG_DIR'],
+                    'command': [
+                        _TALKER, '--ros-args', '-r', '__node:=talker',
+                        '--params-file', 'merged_params.yaml'
+                    ],
+                },
+                'stop': 'SIGINT',
+                'ros-node': True,
+            },
+        ]
+
+    def test_given_only_oneshot_processes_when_configured_expect_error(
+            self, tmp_path):
+        with pytest.raises(ValueError, match='no daemon processes'):
+            _create_config(tmp_path, [
+                entity.LaunchDescription([
+                    entity.Process(name='setup',
+                                   executable=_TALKER,
+                                   lifecycle=entity.Lifecycle.ONESHOT)
+                ])
+            ])
+
     def test_given_no_processes_when_configured_expect_error(self, tmp_path):
-        with pytest.raises(ValueError, match='no processes'):
+        with pytest.raises(ValueError, match='no daemon processes'):
             _create_config(tmp_path, [
                 entity.LaunchDescription(
                     [entity.EnvironmentVariable(name='foo', value='bar')])
