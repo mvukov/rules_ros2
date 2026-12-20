@@ -1,0 +1,206 @@
+# Houston: critical assessment
+
+Snapshot of `ros2/houston` as of commit `bdc5588` on `feature/houston`
+(2026-12-20). Focus: what users can get wrong in launch descriptions and target
+or dependency definitions, and the surprises that show up when running an app.
+
+"Verified" means it was reproduced or traced through the code. Everything
+else comes from reading the code.
+
+## Critical: wrong behavior with no error
+
+### 1. buildifier silently reorders `deps`, reversing precedence (verified)
+
+Composition order comes from the order of `deps`. buildifier, which the repo's
+pre-commit runs, sorts `deps` alphabetically:
+
+```starlark
+deps = [":zeta_base", ":alpha_override"]  # written
+deps = [":alpha_override", ":zeta_base"]  # after buildifier
+```
+
+After sorting, the base overrides the override. This hits exactly the
+multi-dep case where order matters, and nothing reports it.
+
+Fix options, from strongest to weakest:
+
+- Use an attribute name that buildifier doesn't sort, e.g. `launches`.
+- Express precedence through structure, e.g. a single `base`, or
+  `overrides = [...]`.
+- Require a `# do not sort` comment. This is fragile.
+
+### 2. The host environment is wiped except for PATH (verified)
+
+`only-env` makes ground_control call `env_clear()`
+(`third_party/ground_control/command.rs`). Processes get only `PATH`,
+`ROS_HOME`, `ROS_LOG_DIR` and the variables from the launch description.
+
+- `ROS_DOMAIN_ID` set in the shell is ignored. Nodes join domain 0 and may
+  talk to other robots or developers on the network.
+- `RMW_IMPLEMENTATION`, `HOME`, `DISPLAY`, `LD_LIBRARY_PATH` and `RCUTILS_*`
+  logging settings are dropped too.
+
+This may be intended hermeticity, but users won't expect it, and there is no
+passthrough mechanism. At minimum, document it and add an explicit passthrough
+list, e.g. `EnvironmentVariable(name=..., passthrough=True)`.
+
+### 3. List parameters append instead of replace
+
+The deepmerge strategy for lists is `append_unique`. If the base sets
+`topics: [a, b]` and the override sets `topics: [c]`, the result is
+`[a, b, c]`. `ros2 launch` and ROS parameter-file semantics replace the whole
+value. Overriding works for scalars, so users will assume it works for lists.
+
+### 4. Parameter keys merge only when spelled identically
+
+Overrides merge by string key:
+
+- If the base uses `/talker:` and the override uses `talker:`, or `/**` meets
+  a node name, both keys end up in the merged file. ROS decides which one
+  wins, not the dep order.
+- A typo in a node-name key, or a key for a node that isn't launched, is
+  silently ignored by ROS.
+
+This is cheap to check at build time: warn or fail for top-level keys that
+don't match a launched node name and aren't wildcards.
+
+### 5. Runtime arguments are silently dropped (verified)
+
+`launch.sh.tpl` is just `exec ground_control config`, with no `"$@"`. Users
+coming from `ros2 launch` will try `bazel run //x -- use_sim_time:=true` and
+see no error and no effect. Either reject extra arguments with a clear
+message or define what they mean.
+
+## High: works under `bazel run`, breaks elsewhere
+
+### 6. Everything depends on the working directory being the runfiles root
+
+Executables, the merged params file, the ground_control binary and
+`$(rootpath)` values are all relative `short_path`s. `bazel run` happens to
+work. These fail: running `bazel-bin/...` directly, a `rules_pkg` tarball,
+and a container entrypoint. You get "not found", or a node starts with no
+params.
+
+Fix: have the launcher `cd` into its runfiles directory, or resolve paths
+against `$RUNFILES_DIR`.
+
+### 7. Hard-coded paths in launch descriptions are fragile
+
+`executable='chatter/talker'` and `ParametersFile(path='chatter/params.yaml')`
+encode Bazel's file layout in Python.
+
+- Executables are validated. Paths in `arguments` and env values, e.g.
+  `CYCLONEDDS_URI=file://...`, are not, so a wrong path fails only at runtime.
+- `$(execpath)` or `$(location)` in `launch_desc_args` pass the build but point
+  into `bazel-out` at runtime. Only `$(rootpath)` is correct.
+- If the module is consumed as a dependency, `short_path` gains a
+  `../<canonical_repo>/` prefix, and a hard-coded `chatter/talker` breaks.
+
+### 8. `parameters` and `data` are easy to mix up, and mistakes show up late
+
+- Files in `parameters` are **not** in runfiles; only the merged yaml is. A
+  node that reads its own yaml at runtime won't find it.
+- Files in `parameters` that no `ParametersFile` references are silently
+  ignored.
+- `launch_desc_args` can expand only `nodes` and `data`, not `parameters`.
+  There is no way to point at an external or generated yaml: the generator
+  needs an exec path, while `rootpath` gives a runfiles path.
+- With sandboxing off (`--spawn_strategy=local`), a `ParametersFile` that
+  isn't listed in `parameters` still builds from the source tree. It isn't
+  tracked, so the config can go stale.
+
+Suggestion: drop string paths for parameters. Generate parameter entries from
+the `parameters` attribute in label order, or reference them by key through
+args.
+
+## Medium: semantics that will surprise
+
+### 9. Start order does not mean readiness
+
+ground_control starts processes in sequence but doesn't wait for any of them
+to be ready. Roudi listed first doesn't guarantee it's up before the talker
+connects. ground_control has `pre`/`post` hooks, but Houston doesn't expose
+them.
+
+### 10. Any process that exits stops the whole launch
+
+In ground_control, a daemon that exits, even cleanly, triggers shutdown of
+everything. So one-shot helpers such as calibration loaders or
+`ros2 param set` scripts can't be used. Document this, or add a `oneshot`
+flag to `Process`.
+
+### 11. Composition is additive only
+
+An upper level can override env and params. It cannot:
+
+- remove a dep's process;
+- change a dep's process arguments or remappings;
+- re-parameterize a dep's `launch_desc_args`, which are frozen per target.
+
+Redefining a node name fails with "not unique". Users will want "the same
+base, but without node X" or "with roudi config Y", and will have to copy the
+base.
+
+### 12. Fragments can't exist on their own
+
+The zero-process rule means an env-only or params-only reusable target fails
+to build, so `bazel build //...` breaks as soon as someone adds one. The rule
+fits leaf apps but not libraries. Options: a separate non-executable
+`ros2_launch_fragment`, or check only when the target is actually run.
+
+### 13. Any executable from the whole dependency tree can be launched
+
+Validation checks an executable against the union of all `nodes` in the dep
+tree.
+
+- A description can launch a node declared only in a dep's `nodes`, which
+  hides coupling.
+- A node listed in `nodes` but never launched is silently bundled into
+  runfiles.
+
+### 14. `Process` versus `RosNode` is not checked
+
+- Using `Process` for a ROS node gives no params, no `__node` rename and no
+  remaps, and nothing warns about it.
+- Using `RosNode` for a non-ROS binary such as roudi passes `--ros-args`,
+  which fails at runtime.
+- There is no namespace field. Users have to put `-r __ns:=/foo` in
+  `ros_arguments`.
+
+### 15. `{{VAR}}` in arguments is a hidden template language
+
+ground_control substitutes `{{ NAME }}` in arguments from the environment at
+runtime and fails on unknown names. Houston doesn't document this. It is
+mostly harmless, but it interacts with #2: substitution can only see the
+allowed variables.
+
+## Low
+
+### 16. Build-time Python is a trap for some users
+
+- Launch descriptions run in the exec configuration. With remote execution,
+  anything that reads `os.environ`, the hostname or the platform bakes in the
+  build machine's values, and Bazel doesn't track them for invalidation.
+- Nothing enforces "import only `entity`". `yaml`, `toml` and `deepmerge` are
+  importable because the generator depends on them, so users can couple to
+  them without noticing.
+
+### 17. Parameters round-trip through PyYAML
+
+The merged file is re-serialized by PyYAML, which follows YAML 1.1. Scalars
+can change form: `yes` and `on` become booleans, and quoting changes. Mostly
+harmless, but the shipped file isn't the file the user wrote.
+
+### 18. Diamonds are deduplicated but still order-sensitive
+
+With A → [B, C], where B and C both depend on D, the order is D, B, C, A.
+Whichever of B and C comes later in A's `deps` wins conflicts between them.
+Combined with #1, that order is effectively alphabetical.
+
+## Suggested priorities
+
+1. #1 (buildifier): rename the attribute.
+2. #6 (working directory): a small launcher change, and it unblocks packaging.
+3. #2 (environment): add a passthrough list, or at least document it.
+4. #3 and #4 (parameter merge): replace lists and validate keys.
+5. #5: reject runtime arguments.
