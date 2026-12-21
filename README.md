@@ -19,6 +19,9 @@ Available features:
 
 - Building of C++, Python and Rust nodes.
 - C/C++/Python/Rust code generation for interfaces (messages, services and actions).
+- Protobuf messages in ROS 2: ROS 2 interfaces and C++ type adapters generated
+  from `proto_library` targets, so C++ nodes can publish and subscribe to proto
+  messages directly. See [ros2/protobuf](ros2/protobuf/README.md).
 - Defining ROS 2 deployments with `ros2_launch` Bazel macro.
 - Defining ROS 2 tests with `ros2_test` Bazel macro.
 - Defining ROS 2 plugins with `ros2_plugin` Bazel macro.
