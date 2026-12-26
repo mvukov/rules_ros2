@@ -13,24 +13,26 @@ ros2_test(
     size = "small",
     launch_file = "launch_pytest_tests.py",
     nodes = [":hello"],
-    use_pytest = True,
 )
 
 ros2_test(
-    name = "ros2_test_pytest_rclpy_init_tests",
+    name = "launch_testing_dotted_name_tests",
     size = "small",
-    launch_file = "rclpy_init_tests.py",
-    nodes = [":hello"],
-    use_pytest = True,
-    deps = ["@ros2_rclpy//:rclpy"],
+    launch_file = "launch_testing_dotted.launch.py",
 )
 
 ros2_test(
-    name = "ros2_test_launch_testing_rclpy_init_tests",
+    name = "launch_pytest_dotted_name_tests",
+    size = "small",
+    launch_file = "launch_pytest_dotted.launch.py",
+    nodes = [":hello"],
+)
+
+ros2_test(
+    name = "ros2_test_rclpy_init_tests",
     size = "small",
     launch_file = "rclpy_init_tests.py",
     nodes = [":hello"],
-    use_pytest = False,
     deps = ["@ros2_rclpy//:rclpy"],
 )
 
@@ -48,7 +50,6 @@ ros2_py_test(
     data = [
         ":some_test_files",
     ],
-    main = "rclpy_init_tests.py",
     deps = [
         "@ros2_launch//:launch_pytest",
         "@ros2_rclpy//:rclpy",

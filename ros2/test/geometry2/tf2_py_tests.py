@@ -11,7 +11,6 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-import pytest
 import tf2_py
 
 
@@ -26,7 +25,3 @@ def test_exception_hierarchy():
     assert issubclass(tf2_py.ExtrapolationException, tf2_py.TransformException)
     assert issubclass(tf2_py.InvalidArgumentException,
                       tf2_py.TransformException)
-
-
-if __name__ == '__main__':
-    raise SystemExit(pytest.main([__file__]))

@@ -24,6 +24,12 @@ build --sandbox_default_allow_network=false
 # Flipped to true in Bazel 8. This is a recommended flag.
 build --incompatible_disallow_empty_glob
 
+# curl from BCR is by default built with HTTP(S) support only. In ROS 2 Jazzy,
+# resource_retriever uses curl to fetch file:// and package:// resources,
+# e.g. foxglove_bridge uses resource_retriever to serve assets like meshes.
+# This is a recommended flag.
+common --@curl//:http_only=false
+
 # Will probably be flipped in Bazel 9.
 build --incompatible_autoload_externally=
 
@@ -43,10 +49,21 @@ test --build_tests_only
 # Show all the problems
 test --test_output=errors
 
+# pytest options, set via PYTEST_ADDOPTS (not --test_arg) so that only
+# pytest-based tests see them:
+# * More verbose pytest logs (optional, purely for convenience): -ra summarizes
+#   all non-passing tests (incl. skip reasons), -vv lists each test and gives
+#   fuller assertion diffs.
+# * Strict testing (recommended): --strict-markers and --strict-config make
+#   unknown markers and config options an error.
+test --test_env=PYTEST_ADDOPTS="-ra -vv --strict-markers --strict-config"
+
 # To use a clang compiler, invoke Bazel with `--config=clang`.
 build:clang --repo_env=CC=clang
 build:clang --repo_env=CXX=clang++
-build:clang --linkopt="-fuse-ld=lld"
+# NOTE: Don't force `-fuse-ld=lld`: rules_cc auto-detects lld and passes its
+# absolute path, whereas a bare `lld` may not be found by clang (e.g. if only
+# a versioned `ld.lld-<N>` is on PATH).
 build:clang --linkopt="-latomic"
 
 # Work around https://github.com/bazelbuild/rules_rust/issues/2125

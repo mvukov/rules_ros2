@@ -133,7 +133,7 @@ def _compile_rust_code(ctx, label, crate_name, srcs, deps):
     )
 
 def _rust_generator_aspect_impl(target, ctx):
-    package_name = target.label.name
+    package_name = target[Ros2InterfaceInfo].ros_package_name
     srcs = target[Ros2InterfaceInfo].info.srcs
     adapter = target[IdlAdapterAspectInfo]
 
@@ -144,6 +144,7 @@ def _rust_generator_aspect_impl(target, ctx):
     for ext in ["action", "msg", "srv"]:
         if any([f.extension == ext for f in srcs]):
             extra_generated_outputs.append("rust/src/{}.rs".format(ext))
+            extra_generated_outputs.append("rust/src/{}/rmw.rs".format(ext))
 
     interface_outputs, _ = run_generator(
         ctx,

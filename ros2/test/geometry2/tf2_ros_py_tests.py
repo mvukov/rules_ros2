@@ -11,7 +11,6 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-import pytest
 import rclpy.time
 import tf2_ros
 from geometry_msgs.msg import TransformStamped
@@ -45,7 +44,3 @@ def test_set_and_lookup_transform():
     result = buffer.lookup_transform('base', 'child', rclpy.time.Time())
     assert result.header.frame_id == 'base'
     assert result.child_frame_id == 'child'
-
-
-if __name__ == '__main__':
-    raise SystemExit(pytest.main([__file__]))

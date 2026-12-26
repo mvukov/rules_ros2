@@ -13,19 +13,14 @@ import rclpy
 
 
 def test_rclpy_init():
-    """This will run when using ros2_test with pytest as test driver."""
+    """This will run when using ros2_py_test."""
     rclpy.init()
 
 
 @launch_testing.markers.keep_alive
 def generate_test_description():
-    """This will run when using ros2_test with launch_testing as test driver."""
+    """This will run when using ros2_test."""
     rclpy.init()
     return launch.LaunchDescription([
         launch_testing.actions.ReadyToTest(),
     ])
-
-
-if __name__ == '__main__':
-    """This will run when using ros2_py_test."""
-    test_rclpy_init()

@@ -1,0 +1,14 @@
+syntax = "proto3";
+
+package ros2.test.protobuf;
+
+message DeprecatedEnumValue {
+  enum Color {
+    COLOR_UNKNOWN = 0;
+    COLOR_RED = 1;
+    COLOR_GREEN = 2 [deprecated = true];
+    COLOR_BLUE = 3;
+  }
+  Color color = 1;
+  repeated Color palette = 2;
+}

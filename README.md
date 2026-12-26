@@ -19,6 +19,9 @@ Available features:
 
 - Building of C++, Python and Rust nodes.
 - C/C++/Python/Rust code generation for interfaces (messages, services and actions).
+- Protobuf messages in ROS 2: ROS 2 interfaces and C++ type adapters generated
+  from `proto_library` targets, so C++ nodes can publish and subscribe to proto
+  messages directly. See [ros2/protobuf](ros2/protobuf/README.md).
 - Defining ROS 2 deployments with `ros2_launch` Bazel macro.
 - Defining ROS 2 tests with `ros2_test` Bazel macro.
 - Defining ROS 2 plugins with `ros2_plugin` Bazel macro.
@@ -29,7 +32,7 @@ Available features:
   - `syslog`: `--@com_github_mvukov_rules_ros2//ros2:rcl_logging_impl=syslog`
   - `noop`: `--@com_github_mvukov_rules_ros2//ros2:rcl_logging_impl=noop`
 - Utilities:
-  - [`foxglove_bridge`](https://github.com/foxglove/ros-foxglove-bridge) for visualization and debugging
+  - [`foxglove_bridge`](https://github.com/foxglove/foxglove-sdk/tree/main/ros/src/foxglove_bridge) for visualization and debugging
   - `ros2_bag` for handling rosbags
   - `ros2_lifecycle` for handling node lifecycle
   - `ros2_node` for handling nodes
@@ -40,7 +43,7 @@ Available features:
 
 Please take a look at the [examples](examples) folder to get started.
 
-ROS 2 packages are by default locked to versions from [release-jazzy-20250820](https://github.com/ros2/ros2/releases/tag/release-jazzy-20250820).
+ROS 2 packages are by default locked to versions from [release-jazzy-20260618](https://github.com/ros2/ros2/releases/tag/release-jazzy-20260618).
 
 ## Notes
 
@@ -51,7 +54,21 @@ ROS 2 packages are by default locked to versions from [release-jazzy-20250820](h
 > during compilation of the generated code.
 
 > [!NOTE]
-> If you want to use ROS 2 Humble, go to [feature/humble](https://github.com/mvukov/rules_ros2/tree/feature/humble) branch.
+> If you want to use the legacy WORKSPACE-based Bazel workflow, go to the [feature/jazzy_workspace](https://github.com/mvukov/rules_ros2/tree/feature/jazzy_workspace) branch.
+
+> [!NOTE]
+> If you want to use ROS 2 Humble, go to the [feature/humble](https://github.com/mvukov/rules_ros2/tree/feature/humble) branch.
+
+> [!NOTE]
+> The [curl](https://registry.bazel.build/modules/curl) module from BCR is by
+> default built with HTTP(S) support only. In ROS 2 Jazzy, `resource_retriever`
+> uses curl to fetch `file://` and `package://` resources. For example,
+> `foxglove_bridge` relies on it to serve assets (e.g. meshes) to Foxglove.
+> To enable this, add the following to your `.bazelrc`:
+>
+> ```
+> common --@curl//:http_only=false
+> ```
 
 ## Support
 
