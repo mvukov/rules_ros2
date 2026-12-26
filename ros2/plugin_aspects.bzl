@@ -162,12 +162,11 @@ def create_dynamic_library(ctx, **kwargs):
 
 def _ros2_idl_plugin_aspect_impl(target, ctx):
     package_name = target[Ros2InterfaceInfo].ros_package_name
-    cc_info = target[CppGeneratorAspectInfo].cc_info
     dynamic_library = create_dynamic_library(
         ctx,
         name = package_name + "/plugin",
         compilation_outputs = target[CppGeneratorAspectInfo].compilation_outputs,
-        linking_contexts = [cc_info.linking_context],
+        linking_contexts = target[CppGeneratorAspectInfo].deps_linking_contexts,
     )
     plugin = struct(
         package_name = package_name,

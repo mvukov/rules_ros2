@@ -534,6 +534,7 @@ def _compile_cc_generated_code(
         cc_info = cc_info,
         compilation_outputs = compilation_outputs,
         linking_outputs = linking_outputs,
+        deps_linking_contexts = linking_contexts,
     )
 
 def _c_generator_aspect_impl(target, ctx):
@@ -694,6 +695,7 @@ c_ros2_interface_library = rule(
 CppGeneratorAspectInfo = provider("TBD", fields = [
     "cc_info",
     "compilation_outputs",
+    "deps_linking_contexts",
 ])
 
 _INTERFACE_GENERATOR_CPP_OUTPUT_MAPPING = [
@@ -780,6 +782,7 @@ def _cpp_generator_aspect_impl(target, ctx):
         CppGeneratorAspectInfo(
             cc_info = compilation_info.cc_info,
             compilation_outputs = compilation_info.compilation_outputs,
+            deps_linking_contexts = compilation_info.deps_linking_contexts,
         ),
     ]
 
@@ -942,7 +945,7 @@ def _py_generator_aspect_impl(target, ctx):
         feature_configuration = feature_configuration,
         cc_toolchain = cc_toolchain,
         compilation_outputs = compilation_info.compilation_outputs,
-        linking_contexts = [compilation_info.cc_info.linking_context] + linking_contexts,
+        linking_contexts = compilation_info.deps_linking_contexts + linking_contexts,
         name = dynamic_library_name_stem,
         output_type = "dynamic_library",
         # TODO(mvukov) More deps means larger libs. Try to set this to False.
