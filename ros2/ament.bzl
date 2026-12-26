@@ -120,6 +120,21 @@ Ros2AmentSetupInfo = provider(
     ],
 )
 
+def _register_interface(registered_interfaces, package_name, interface_id):
+    """Returns True if the interface package is new, False if it's already registered.
+
+    The same interface target can be reached via differently transitioned edges, in which case
+    depsets don't collapse it. The first occurrence wins. Interfaces with different IDs must not
+    share a package name.
+    """
+    previous = registered_interfaces.get(package_name)
+    if previous == None:
+        registered_interfaces[package_name] = interface_id
+        return True
+    if previous != interface_id:
+        fail("Conflicting interfaces for package {}: {} and {}".format(package_name, previous, interface_id))
+    return False
+
 def _ros2_ament_setup_rule_impl(ctx):
     plugins = depset(
         transitive = [
@@ -212,8 +227,13 @@ def _ros2_ament_setup_rule_impl(ctx):
         ] + [idls_from_deps],
     ).to_list()
 
+    registered_interfaces = {}
     for idl in idls:
         package_name = idl.package_name
+
+        interface_id = (idl.target_label, sorted([src.short_path for src in idl.srcs]))
+        if not _register_interface(registered_interfaces, package_name, interface_id):
+            continue
         if package_name not in registered_packages:
             outputs.append(_write_package_marker(ctx, prefix_path, package_name))
             outputs.append(_write_package_xml(ctx, prefix_path, package_name))
@@ -237,17 +257,17 @@ def _ros2_ament_setup_rule_impl(ctx):
         # mcap supports both IDL and msg definitions, but not combinations. Therefore, if any handwritten IDL files are
         # present, the rosbag writer also needs any generated IDL files it depends on.
         if idl.idl_files != None:
-            for idl in idl.idl_files:
-                subdir = idl.dirname.split("/")[-1]
+            for idl_file in idl.idl_files:
+                subdir = idl_file.dirname.split("/")[-1]
                 src_file = ctx.actions.declare_file(
-                    paths.join(prefix_path, _SHARE_PATH, package_name, subdir, idl.basename),
+                    paths.join(prefix_path, _SHARE_PATH, package_name, subdir, idl_file.basename),
                 )
                 ctx.actions.symlink(
                     output = src_file,
-                    target_file = idl,
+                    target_file = idl_file,
                 )
                 outputs.append(src_file)
-                idl_manifest_contents.append(paths.join(subdir, src.basename))
+                idl_manifest_contents.append(paths.join(subdir, idl_file.basename))
 
         idl_manifest = ctx.actions.declare_file(
             paths.join(prefix_path, _RESOURCE_INDEX_PATH, "rosidl_interfaces", package_name),
