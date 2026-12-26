@@ -12,6 +12,10 @@ catkin-pkg==1.1.0 \
     --hash=sha256:7f5486b4f5681b5f043316ce10fc638c8d0ba8127146e797c85f4024e4356027 \
     --hash=sha256:df1cb6879a3a772e770a100a6613ce8fc508b4855e5b2790106ddad4a8beb43c
     # via -r requirements.txt
+deepmerge==4.0.1 \
+    --hash=sha256:202ddf31db72511b14999f3a80e2067c410ee56a32a2030316a9fe529b6d7438 \
+    --hash=sha256:6da2dd853cc51abb3968436b22bc0e9e72783c563e8116157822f81a50092b00
+    # via -r requirements.txt
 docutils==0.22.2 \
     --hash=sha256:9fdb771707c8784c8f2728b67cb2c691305933d68137ef95a75db5f4dfbc213d \
     --hash=sha256:b0e98d679283fc3bb0ead8a5da7f501baa632654e7056e9c5846842213d674d8
@@ -187,6 +191,10 @@ six==1.17.0 \
     --hash=sha256:4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274 \
     --hash=sha256:ff70335d468e7eb6ec65b95b99d3a2836546063f63acc5171de367e834932a81
     # via python-dateutil
+toml==0.10.2 \
+    --hash=sha256:806143ae5bfb6a3c6e736a764057db0e6a0e05e338b5630894a5f779cabb4f9b \
+    --hash=sha256:b3bda1d108d5dd99f4a20d24d9c348e91c4db7ab1b749200bded2f839ccbe68f
+    # via -r requirements.txt
 
 # The following packages are considered to be unsafe in a requirements file:
 setuptools==80.9.0 \
