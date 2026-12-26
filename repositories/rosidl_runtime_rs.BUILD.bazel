@@ -3,12 +3,18 @@
 
 load("@rules_rust//rust:defs.bzl", "rust_library")
 
+# For the C ABI probe in //ros2/test/rust:rosidl_runtime_rs_tests.
+exports_files(["rosidl_runtime_rs/src/sequence_abi.c"])
+
 rust_library(
     name = "rosidl_runtime_rs",
     srcs = glob(["rosidl_runtime_rs/src/**/*.rs"]),
     crate_features = ["serde"],
     edition = "2021",
-    rustc_flags = ["--cfg=ros_distro=\"jazzy\""],
+    # NOTE: Bazel doesn't run build.rs, which derives this cfg from ROS_DISTRO.
+    # It selects the C struct layout of sequences (Lyrical added buffer flags).
+    # Keep in sync with //ros2/test/rust:rosidl_runtime_rs_tests.
+    rustc_flags = ["--cfg=ros_distro=\"lyrical\""],
     visibility = ["//visibility:public"],
     deps = [
         "@rules_ros2_crate_index//:serde",

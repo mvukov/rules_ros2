@@ -8,3 +8,4 @@ psutil
 pytest~=8.4
 pytest-bazel~=1.0
 pyyaml
+typing-extensions

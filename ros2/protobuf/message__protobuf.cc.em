@@ -31,12 +31,13 @@ has_bytes = any(f.kind == 'bytes' for f in msg.fields)
 namespace {
 @[  if has_bytes]@
 
-void CopyBytes(const std::string& from, std::vector<uint8_t>* to) {
+@# ROS uint8[] fields are rosidl::Buffer<uint8_t> since Lyrical.
+void CopyBytes(const std::string& from, rosidl::Buffer<uint8_t>* to) {
   const auto* data = reinterpret_cast<const uint8_t*>(from.data());
   to->assign(data, data + from.size());
 }
 
-void CopyBytes(const std::vector<uint8_t>& from, std::string* to) {
+void CopyBytes(const rosidl::Buffer<uint8_t>& from, std::string* to) {
   to->assign(reinterpret_cast<const char*>(from.data()), from.size());
 }
 @[  end if]@
