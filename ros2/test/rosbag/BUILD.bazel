@@ -67,12 +67,9 @@ ros2_py_test(
     name = "write_to_bag_tests",
     size = "small",
     srcs = ["write_to_bag_tests.py"],
-    main = "write_to_bag_tests.py",
-    set_up_ament = True,
     deps = [
         "@ros2_common_interfaces//:py_nav_msgs",
         "@ros2_rclpy//:rclpy",
         "@ros2_rosbag2//:rosbag2_py",
-        requirement("pytest"),
     ],
 )

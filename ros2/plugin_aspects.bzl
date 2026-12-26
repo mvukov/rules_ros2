@@ -100,7 +100,7 @@ Ros2InterfaceCollectorAspectInfo = provider(
 
 def create_interface_struct(target):
     return struct(
-        package_name = target.label.name,
+        package_name = target[Ros2InterfaceInfo].ros_package_name,
         srcs = target[Ros2InterfaceInfo].info.srcs,
         # Tuple, not list: an inline [] here would be an unfrozen value, which depset()
         # (see Ros2InterfaceCollectorAspectInfo below) rejects as a struct field.
@@ -161,13 +161,12 @@ def create_dynamic_library(ctx, **kwargs):
     return dynamic_library
 
 def _ros2_idl_plugin_aspect_impl(target, ctx):
-    package_name = target.label.name
-    cc_info = target[CppGeneratorAspectInfo].cc_info
+    package_name = target[Ros2InterfaceInfo].ros_package_name
     dynamic_library = create_dynamic_library(
         ctx,
         name = package_name + "/plugin",
         compilation_outputs = target[CppGeneratorAspectInfo].compilation_outputs,
-        linking_contexts = [cc_info.linking_context],
+        linking_contexts = target[CppGeneratorAspectInfo].deps_linking_contexts,
     )
     plugin = struct(
         package_name = package_name,
