@@ -1,6 +1,7 @@
 load("@com_github_mvukov_rules_ros2//ros2:rust_defs.bzl", "ros2_rust_test")
 load("@com_github_mvukov_rules_ros2//ros2:rust_interfaces.bzl", "rust_ros2_interface_library")
 load("@com_github_mvukov_rules_ros2//ros2:test.bzl", "ros2_test")
+load("@rules_cc//cc:defs.bzl", "cc_library")
 load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_test")
 
 rust_ros2_interface_library(
@@ -61,4 +62,38 @@ ros2_rust_test(
     name = "logging_tests",
     srcs = ["logging_tests.rs"],
     deps = ["@ros2_rust//:rclrs"],
+)
+
+# Reports the layout of the C sequence structs, see build.rs (abi_check) of
+# rosidl_runtime_rs.
+cc_library(
+    name = "sequence_abi_probe",
+    testonly = True,
+    srcs = ["@ros2_rosidl_runtime_rs//:rosidl_runtime_rs/src/sequence_abi.c"],
+    deps = [
+        "@ros2_rcl_interfaces//:c_builtin_interfaces",
+        "@ros2_rosidl//:rosidl_runtime_c",
+    ],
+)
+
+# Runs the unit tests of rosidl_runtime_rs, including the checks that its
+# sequence structs match the C layout.
+rust_test(
+    name = "rosidl_runtime_rs_tests",
+    size = "small",
+    crate = "@ros2_rosidl_runtime_rs//:rosidl_runtime_rs",
+    crate_features = ["serde"],
+    link_deps = [
+        ":sequence_abi_probe",
+        "@ros2_rosidl//:rosidl_runtime_c",
+    ],
+    # Keep ros_distro in sync with @ros2_rosidl_runtime_rs//:rosidl_runtime_rs.
+    rustc_flags = [
+        "--cfg=ros_distro=\"lyrical\"",
+        "--cfg=has_c_abi_probe",
+    ],
+    deps = [
+        "@rules_ros2_crate_index//:quickcheck",
+        "@rules_ros2_crate_index//:serde_json",
+    ],
 )

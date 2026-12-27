@@ -9,10 +9,11 @@ ros2_cpp_library(
     srcs = glob([
         "src/*.cpp",
     ]),
-    hdrs = glob(["include/**/*.h"]),
+    hdrs = glob(["include/**/*.hpp"]),
     includes = ["include"],
     visibility = ["//visibility:public"],
     deps = [
+        "@ros2_common_interfaces//:cpp_std_msgs",
         "@ros2_rclcpp//:rclcpp",
         "@ros2_rcutils//:rcutils",
     ],

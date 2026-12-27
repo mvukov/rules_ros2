@@ -173,12 +173,12 @@ namespace test_ros_msgs::msg::pb {
 
 namespace {
 
-void CopyBytes(const std::string& from, std::vector<uint8_t>* to) {
+void CopyBytes(const std::string& from, rosidl::Buffer<uint8_t>* to) {
   const auto* data = reinterpret_cast<const uint8_t*>(from.data());
   to->assign(data, data + from.size());
 }
 
-void CopyBytes(const std::vector<uint8_t>& from, std::string* to) {
+void CopyBytes(const rosidl::Buffer<uint8_t>& from, std::string* to) {
   to->assign(reinterpret_cast<const char*>(from.data()), from.size());
 }
 
