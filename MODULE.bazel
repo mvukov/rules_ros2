@@ -32,7 +32,7 @@ bazel_dep(name = "googletest", version = "1.18.0.bcr.1", dev_dependency = True)
 # doesn't load cc_library in its BUILD file. websocketpp 0.8.2 doesn't compile
 # against asio >= 1.33 (io_service was removed), hence 1.32.0.
 bazel_dep(name = "asio", version = "1.32.0", dev_dependency = True)
-bazel_dep(name = "nlohmann_json", version = "3.12.0.bcr.1", dev_dependency = True)
+bazel_dep(name = "nlohmann_json", version = "3.12.0.bcr.3", dev_dependency = True)
 bazel_dep(name = "websocketpp", version = "0.8.2.bcr.6", dev_dependency = True)
 
 _PYTHON_VERSION = "3.12"
